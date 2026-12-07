@@ -14,7 +14,7 @@ CALL GEMINI_DEMO.TPCH.SETUP_GEMINI_PLUGIN(PARSE_JSON($$
   "warehouse":         "GEMINI_WH",
   "oauth_integration": "GEMINI_PLUGIN_OAUTH",
 
-  "access_roles":      ["DEMO_MARKETING_ENGINEER", "GEMINI_PLUGIN_ROLE"],
+  "access_roles":      ["DEMO_MARKETING_ENGINEER"],
 
   "agents": [
     {
