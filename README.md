@@ -22,13 +22,22 @@ Also, only agents and search services registered on the MCP server can be called
 
 ## How it fits together
 
-The plugin is the same for every customer. Only the Snowflake side differs, and it has two parts the customer owns.
+The plugin is the same for every customer. Only the Snowflake side differs, and it has two parts the customer owns. For the full picture (diagram, request flow, access model), see [plugin-architecture.md](plugin-architecture.md).
 
-| Layer | Owner | What it is | Where |
-| --- | --- | --- | --- |
-| 1. Plugin | Snowflake (this repo) | Skills, manifest, MCP config, and fixed tool names | `.gemini-plugin/`, `skills/`, `.mcp.json` |
-| 2. Connection | Customer, set up once | MCP server, access grants and OAuth integration | `snowflake/install.sql` + `snowflake/register.sql` |
-| 3. Content | Customer, changes anytime | Semantic views, Cortex Search services, Cortex Agents, procedures | The customer's Snowflake account. Ours is in `demo/` |
+1. Plugin Layer
+    - Owner: Snowflake (this repo)
+    - Covers: Skills, manifest, MCP config, and fixed tool names
+    - Where: `.gemini-plugin/`, `skills/`, `.mcp.json`
+
+2. Connection Layer
+    - Owner: Customer, set up once
+    - Covers: MCP server, access grants and OAuth integration
+    - Where: `snowflake/install.sql` + `snowflake/register.sql`
+
+3. Data and Object Content
+    - Owner: Customer, changes any time
+    - Covers: Semantic views, Cortex Search services, Cortex Agents, procedures
+    - Where: The customer's Snowflake account. Ours is in `demo/`
 
 Layer 3 never touches the plugin. Attach a new semantic view or search service to your Cortex Agent and Gemini can use it on its next call. Users can also discover what their roles can see with the `snowflake-discover` skill.
 
