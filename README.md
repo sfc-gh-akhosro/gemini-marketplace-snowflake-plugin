@@ -16,12 +16,12 @@ Snowflake's launch-partner plugin for the Gemini Agent plugin marketplace (targe
 
 | Skill | MCP tool | Backed by | Mode |
 | --- | --- | --- | --- |
-| `snowflake-query-data` | `tpch_sales_analyst` | Cortex Agent `TPCH_SALES_AGENT` (Analyst on semantic view `TPCH_SALES_SV`) | Read |
+| `snowflake-query-data` | `tpch_sales_analyst`, `execute_sql` | Cortex Agent `TPCH_SALES_AGENT` (Analyst on semantic view `TPCH_SALES_SV`); `SYSTEM_EXECUTE_SQL` | Read; SQL runs with the user's role |
 | `snowflake-search-documents` | `support_docs_search` | Cortex Search service `SUPPORT_DOCS_SEARCH` | Read |
 | `snowflake-ask-agent` | `tpch_business_agent` | Cortex Agent `TPCH_BUSINESS_AGENT` | Read |
 | `snowflake-manage-records` | `create_support_ticket`, `update_ticket_status` | Stored procedures | Write |
 
-There is deliberately no raw SQL tool. Snowflake recommends against exposing `SYSTEM_EXECUTE_SQL` next to a governed agent, because it bypasses the semantic view.
+`execute_sql` is a `SYSTEM_EXECUTE_SQL` tool with `read_only: false` on warehouse `GEMINI_WH`. It can run any statement the signed-in user's Snowflake role allows, so its reach is set by RBAC, not by the plugin. Snowflake doesn't allow annotation overrides on this tool type, so its MCP hints come from Snowflake. Connect with a least-privileged role.
 
 ## Sources and guides
 
@@ -33,7 +33,7 @@ There is deliberately no raw SQL tool. Snowflake recommends against exposing `SY
 ## Google's asks (email thread with Gemini Factory, Nov 2026)
 
 - [x] Form 1 (Onboarding) and Form 2 (Pre-GA Terms) submitted
-- [x] Plugin package in this repo: `plugin.json`, `.mcp.json`, `LICENSE`, and 4 skills (Markdown only); the raw SQL skill was dropped
+- [x] Plugin package in this repo: `plugin.json`, `.mcp.json`, `LICENSE`, and 4 skills (Markdown only); SQL execution is served by `execute_sql` through `snowflake-query-data`
 - [ ] MCP access with read and write permissions for the testers `sunnywalia@google.com` and `unnayanjain@google.com`
 - [x] Golden dataset: real expected answers from `GEMINI_DEMO.TPCH`, rows 6 and 19 fixed, SQL rows replaced with Analyst rows
 
@@ -43,7 +43,7 @@ There is deliberately no raw SQL tool. Snowflake recommends against exposing `SY
 - `name` slugs use kebab-case with a `snowflake-` prefix; never use bare Google product names
 - `SKILL.md`: description at most 1,024 characters, with trigger phrases and "Don't use for…" boundaries; body of 150–300 lines (hard cap 500); no CLI installs
 - No secrets anywhere in the package (CRIT-21)
-- Read tools must return `readOnlyHint: true`
+- Read tools must return `readOnlyHint: true` (`execute_sql` is a `SYSTEM_EXECUTE_SQL` tool, whose hints are set by Snowflake and can't be overridden)
 - OAuth redirect URI: `https://vertexaisearch.cloud.google.com/oauth-redirect`
 - Pin the git commit SHA or release tag when submitting
 
@@ -51,5 +51,5 @@ There is deliberately no raw SQL tool. Snowflake recommends against exposing `SY
 
 1. A Snowflake admin runs `snowflake/setup.sql` (creates the data, the MCP server, and the OAuth integration).
 2. In Gemini Agent, install the plugin from this repo and sign in to Snowflake through OAuth.
-3. Required Snowflake role: `GEMINI_PLUGIN_ROLE`, set as the user's default role, with `GEMINI_WH` as the default warehouse. The role can read `GEMINI_DEMO.TPCH` and write tickets only through the two procedures.
+3. Required Snowflake role: `GEMINI_PLUGIN_ROLE`, set as the user's default role, with `GEMINI_WH` as the default warehouse. The role can read `GEMINI_DEMO.TPCH` and write tickets only through the two procedures; `execute_sql` is limited to the same privileges.
 4. Before each evaluation pass, an admin runs `CALL GEMINI_DEMO.TPCH.RESET_DEMO_TICKETS();` so tickets T-1001 to T-1005 match the golden dataset preconditions.

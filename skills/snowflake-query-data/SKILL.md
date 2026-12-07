@@ -1,18 +1,32 @@
 ---
 name: snowflake-query-data
-description: Answers quantitative questions about Snowflake TPC-H sales data (orders, revenue, average order value, customers, market segments, nations, regions, order status and priority) by calling the tpch_sales_analyst tool, a Snowflake Cortex Agent that runs governed SQL over the TPCH_SALES_SV semantic view and returns the result. Use when the user asks to "count orders", "show revenue by region", "which segment earns the most", "top customers by spend", "how many open orders", or any single metric, ranking, or breakdown over the sales data. Don't use for policy or documentation questions (use snowflake-search-documents), questions that combine data with policy or need a narrative across several steps (use snowflake-ask-agent), or creating and updating support tickets (use snowflake-manage-records).
+description: Answers questions about Snowflake TPC-H data. Calls the tpch_sales_analyst tool (a Cortex Agent over the TPCH_SALES_SV semantic view) for natural-language sales questions on orders, revenue, customers, segments, nations, regions, status and priority, and the execute_sql tool to run SQL the user provides, run SHOW or DESCRIBE, or query tables the semantic view lacks (suppliers, parts, line items). Use when the user asks to "count orders", "show revenue by region", "top customers by spend", "run this SQL", "what tables are there", or "describe the orders table". Don't use for policy or documentation questions (use snowflake-search-documents), questions that combine data with policy (use snowflake-ask-agent), or creating and updating support tickets (use snowflake-manage-records).
 ---
 
 # Snowflake Query Data
 
-Answer data questions about the TPC-H sales dataset in Snowflake. Every answer must come from
-the `tpch_sales_analyst` tool. Never estimate or invent numbers.
+Answer data questions about the TPC-H dataset in Snowflake. Every answer must come from
+the `tpch_sales_analyst` or `execute_sql` tool. Never estimate or invent numbers.
 
 ## Available MCP Tools
 
 | Tool Name | Mode | Purpose & Required Inputs |
 | :--- | :--- | :--- |
 | `tpch_sales_analyst` | Read (`readOnlyHint: true`) | Cortex Agent `GEMINI_DEMO.TPCH.TPCH_SALES_AGENT`. Turns a natural-language question into SQL over the `GEMINI_DEMO.TPCH.TPCH_SALES_SV` semantic view, runs it, and returns the answer with its data. Input: `text` (the question). For a follow-up, also pass `thread_id` and `parent_message_id` from the previous result. |
+| `execute_sql` | Runs with the user's role (`SYSTEM_EXECUTE_SQL`, not read-only) | Runs one SQL statement on warehouse `GEMINI_WH` and returns the result set. Input: `sql`. What it can do is set by the user's Snowflake role. |
+
+## Choosing a Tool
+
+| Situation | Tool |
+| :--- | :--- |
+| Natural-language question about the concepts in the table below | `tpch_sales_analyst` |
+| The user gives SQL, or asks to see or run a specific query | `execute_sql` |
+| Metadata: list tables, describe columns, show objects | `execute_sql` with `SHOW` or `DESCRIBE` |
+| Suppliers, parts, part suppliers, or line items (not in the semantic view) | `execute_sql` against `GEMINI_DEMO.TPCH.SUPPLIER`, `PART`, `PARTSUPP`, `LINEITEM` |
+| Creating or updating support tickets | Neither. Use `snowflake-manage-records`, whose procedures validate input |
+
+When writing SQL yourself, use fully qualified names (`GEMINI_DEMO.TPCH.<table>`) and add
+`LIMIT` to row-level queries.
 
 ## What the Data Covers
 
@@ -32,19 +46,23 @@ The semantic view joins four tables: orders, customer, nation, region.
 | Nation | 25 nations, each in one region |
 | Customer | Customer number (for example `1234`) and name (for example `Customer#000001234`) |
 
-The view does not cover suppliers, parts, line items, or support tickets.
+The view does not cover suppliers, parts, line items, or support tickets. Those tables can be
+queried with `execute_sql`.
 
 ## Standard Execution Workflow
 
 1. **Prerequisite & Scope Check**
-   - Confirm the question is about the concepts in the table above.
-   - If it asks about suppliers, parts, or line items, tell the user the sales view does not
-     include that data instead of guessing.
+   - Pick the tool with the table in "Choosing a Tool".
    - If it also asks about policy (returns, shipping, discounts, warranty, escalation), switch
      to `snowflake-ask-agent`.
+   - If the SQL would change data or objects (`INSERT`, `UPDATE`, `DELETE`, `CREATE`, `DROP`,
+     `ALTER`, `GRANT`), restate what it will do and get the user's confirmation first.
 
-2. **Execute Scoped Read Query**
-   - Call `tpch_sales_analyst` once, with the user's question as `text`.
+2. **Execute the Query**
+   - Call the chosen tool once.
+   - For `execute_sql`, run the user's SQL as given. Do not retry a statement that changes data
+     after an error, because it may have partly applied.
+   - For `tpch_sales_analyst`, pass the user's question as `text`.
    - Rewrite the question only to make it explicit:
      - Resolve relative years against the data range. "Last year in the data" means 1998,
        which is partial and ends in August.
@@ -77,11 +95,17 @@ The view does not cover suppliers, parts, line items, or support tickets.
 | "Which market segment generates the most revenue?" | `tpch_sales_analyst` | Segment name plus revenue, with the runner-up |
 | "Show revenue by region for 1997, highest first" | `tpch_sales_analyst` | 5 regions in descending order |
 | "Top 5 customers by total spend" | `tpch_sales_analyst` | 5 customer names with spend |
+| "Run: SELECT r_name, COUNT(*) FROM GEMINI_DEMO.TPCH.REGION GROUP BY 1" | `execute_sql` with that SQL | The result as a small table |
+| "What tables are in the TPCH schema?" | `execute_sql` with `SHOW TABLES IN SCHEMA GEMINI_DEMO.TPCH` | List of table names |
+| "Which 5 suppliers have the highest account balance?" | `execute_sql` on `GEMINI_DEMO.TPCH.SUPPLIER` | 5 suppliers with balances |
 
 ## Error Handling
 
-- **Permission or authorization error:** the user's Snowflake role lacks access to the agent
-  or semantic view. Tell the user to ask their Snowflake admin for the `GEMINI_PLUGIN_ROLE` role.
+- **Permission or authorization error:** the user's Snowflake role lacks access to the agent,
+  semantic view, or the objects in the SQL. Report the error as returned and tell the user to
+  ask their Snowflake admin for the needed privilege.
+- **SQL compilation error:** show the error, fix the SQL once if the cause is clear (for
+  example a misspelled column), otherwise ask the user.
 - **Timeout:** narrow the question (one year, one region, or the top 10) and call once more.
 - **Tool not found:** the MCP connection is not active. Ask the user to reconnect the
   Snowflake plugin and sign in again.
