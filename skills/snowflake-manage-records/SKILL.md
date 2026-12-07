@@ -6,7 +6,9 @@ description: Creates and updates customer support tickets stored in Snowflake by
 # Snowflake Manage Records
 
 Create and update support tickets in Snowflake. These are write actions. Confirm the inputs,
-then call the tool once, then report exactly what changed.
+then call the tool once, then report exactly what changed. Always use these two tools for
+tickets, never `INSERT` or `UPDATE` through `execute_sql`, because the procedures validate
+customers, categories, priorities and statuses.
 
 ## Available MCP Tools
 

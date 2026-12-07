@@ -1,8 +1,8 @@
 {
   "name": "snowflake-data-cloud",
   "displayName": "Snowflake",
-  "version": "0.1.1",
-  "description": "Query governed Snowflake data in natural language, search policy documents, ask a Cortex Agent, and manage support tickets from Gemini.",
+  "version": "0.2.0",
+  "description": "Query governed Snowflake data in natural language or SQL, search policy documents, ask a Cortex Agent, and manage support tickets from Gemini.",
   "author": {
     "name": "Snowflake Inc.",
     "email": "ali.khosro@snowflake.com",

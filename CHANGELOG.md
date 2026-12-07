@@ -2,6 +2,12 @@
 
 All notable changes follow [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-12-07
+
+### Added
+- `execute_sql` MCP tool (`SYSTEM_EXECUTE_SQL`, `read_only: false`). Statements run with the signed-in user's role.
+- `snowflake-query-data` routes explicit SQL, metadata, and supplier, part and line item questions to `execute_sql`.
+
 ## [0.1.1] - 2026-11-23
 
 ### Fixed

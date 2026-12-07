@@ -288,8 +288,8 @@ GRANT USAGE ON AGENT TPCH_BUSINESS_AGENT TO ROLE GEMINI_PLUGIN_ROLE;
 
 -- -----------------------------------------------------------------------------
 -- 7. MCP server (grants are dropped on replace, so they follow immediately)
---    No SYSTEM_EXECUTE_SQL tool: Snowflake recommends against exposing raw SQL
---    next to a governed agent, and its read-only hint can't be overridden.
+--    execute_sql (SYSTEM_EXECUTE_SQL) runs with read_only: false, so the caller's
+--    role decides what SQL can do. Its annotations can't be overridden.
 -- -----------------------------------------------------------------------------
 CREATE OR REPLACE MCP SERVER GEMINI_DEMO.TPCH.GEMINI_PLUGIN_MCP
   FROM SPECIFICATION $$
@@ -374,6 +374,14 @@ CREATE OR REPLACE MCP SERVER GEMINI_DEMO.TPCH.GEMINI_PLUGIN_MCP
               type: "string"
               description: "Optional reason, e.g. duplicate"
           required: ["ticket_id", "status"]
+    - name: "execute_sql"
+      title: "Execute SQL"
+      type: "SYSTEM_EXECUTE_SQL"
+      description: "Runs a SQL statement in Snowflake with the caller's role and returns the result. Use for SQL the user provides, ad hoc queries, and metadata (SHOW, DESCRIBE). Prefer tpch_sales_analyst or tpch_business_agent for natural-language business questions."
+      config:
+        read_only: false
+        warehouse: "GEMINI_WH"
+        query_timeout: 300
   $$;
 
 GRANT USAGE ON MCP SERVER GEMINI_DEMO.TPCH.GEMINI_PLUGIN_MCP TO ROLE GEMINI_PLUGIN_ROLE;
