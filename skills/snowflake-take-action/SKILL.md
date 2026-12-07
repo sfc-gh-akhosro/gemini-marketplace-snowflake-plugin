@@ -63,8 +63,9 @@ procedures validate the input.
 
 ## Error Handling
 
-- **Permission error:** the user's role lacks `USAGE` on the procedure. Tell the user to ask
-  their Snowflake admin for access on `GEMINI_PLUGIN_ROLE`.
+- **Permission error:** none of the user's roles has `USAGE` on the procedure, or the account's
+  agent guardrail doesn't allow it. Report the error as returned and tell the user to ask their
+  Snowflake admin. Don't fall back to SQL to get around it.
 - **Invalid value error:** the error lists the allowed values. Map the user's intent to one of
   them, or ask the user which they meant.
 - **Not found error:** confirm the ID with the user.

@@ -3,8 +3,9 @@
 --
 -- Creates two procedures in the schema that will hold your MCP server:
 --   RUN_AI_FUNCTION      backs the cortex_ai_function MCP tool
---   SETUP_GEMINI_PLUGIN  creates the role, MCP server and OAuth integration
---                        from the values you fill in snowflake/register.sql
+--   SETUP_GEMINI_PLUGIN  creates the MCP server, its access grants and the OAuth
+--                        integration from the values you fill in
+--                        snowflake/register.sql (no roles of its own)
 --
 -- Steps: 1) set the two values below, 2) run this file as ACCOUNTADMIN,
 --        3) fill in and run snowflake/register.sql. Safe to re-run.
@@ -129,11 +130,21 @@ END;
 $$;
 
 -- -----------------------------------------------------------------------------
--- SETUP_GEMINI_PLUGIN: creates or updates the role, grants, MCP server and
--- OAuth integration from a JSON config (see snowflake/register.sql).
--- Every name is checked against a strict identifier pattern before use.
--- The MCP spec is built as JSON (valid YAML), so no hand-written YAML.
+-- SETUP_GEMINI_PLUGIN: creates or updates the MCP server, its access grants and
+-- the OAuth integration from a JSON config (see snowflake/register.sql).
+--
+-- Access model: Gemini runs as the signed-in user with their own default role
+-- and default secondary roles, exactly like CoCo and CoWork. This procedure
+-- creates no roles and grants no content. It only lets ACCESS_ROLES reach the
+-- plumbing (MCP server, RUN_AI_FUNCTION, warehouse). Content access (agents,
+-- semantic views, search, tables, procedures) stays with your existing roles.
+-- Agent guardrails belong in a Restricted Session Scope; see
+-- snowflake/agent-guardrails.sql.
+--
+-- Every name is checked against a strict identifier pattern before use. The MCP
+-- spec is built as JSON (valid YAML), so no hand-written YAML.
 -- -----------------------------------------------------------------------------
+
 CREATE OR REPLACE PROCEDURE SETUP_GEMINI_PLUGIN(CFG VARIANT)
 RETURNS VARIANT
 LANGUAGE SQL
@@ -142,95 +153,106 @@ AS
 $$
 DECLARE
   id_pattern  STRING  DEFAULT '^[A-Za-z_][A-Za-z0-9_$]*(\\.[A-Za-z_][A-Za-z0-9_$]*){0,2}$';
-  role_name   STRING  DEFAULT COALESCE(CFG:role::STRING, 'GEMINI_PLUGIN_ROLE');
+  role_pattern STRING DEFAULT '^[A-Za-z_][A-Za-z0-9_$]*$';
   wh          STRING  DEFAULT CFG:warehouse::STRING;
   server      STRING  DEFAULT UPPER(CFG:mcp_server::STRING);
   oauth       STRING  DEFAULT COALESCE(CFG:oauth_integration::STRING, 'GEMINI_PLUGIN_OAUTH');
-  agent       STRING  DEFAULT CFG:agent::STRING;
+  roles       ARRAY   DEFAULT COALESCE(CFG:access_roles::ARRAY, ARRAY_CONSTRUCT());
+  agents      ARRAY   DEFAULT COALESCE(CFG:agents::ARRAY, ARRAY_CONSTRUCT());
   analyst     STRING  DEFAULT NULLIF(CFG:analyst_agent::STRING, '');
   search      STRING  DEFAULT NULLIF(CFG:search_service::STRING, '');
+  with_sql    BOOLEAN DEFAULT COALESCE(CFG:execute_sql::BOOLEAN, TRUE);
   writes      ARRAY   DEFAULT COALESCE(CFG:write_tools::ARRAY, ARRAY_CONSTRUCT());
-  users       ARRAY   DEFAULT COALESCE(CFG:grant_to_users::ARRAY, ARRAY_CONSTRUCT());
   db          STRING;
   sch         STRING;
   read_only   OBJECT  DEFAULT OBJECT_CONSTRUCT('readOnlyHint', TRUE, 'destructiveHint', FALSE, 'openWorldHint', FALSE);
   tools       ARRAY   DEFAULT ARRAY_CONSTRUCT();
   spec        STRING;
-  stmt        STRING;
   dollar2     STRING  DEFAULT CHR(36) || CHR(36);
+  a           VARIANT;
   w           VARIANT;
+  tool_name   STRING;
+  r           STRING;
+  oauth_found INTEGER;
   url         STRING;
 BEGIN
-  -- Validate required values and every identifier
-  IF (wh IS NULL OR server IS NULL OR agent IS NULL) THEN
-    RETURN OBJECT_CONSTRUCT('error', 'warehouse, mcp_server and agent are required');
+  -- ---------------------------------------------------------------- validate
+  IF (wh IS NULL OR server IS NULL OR ARRAY_SIZE(agents) = 0 OR ARRAY_SIZE(roles) = 0) THEN
+    RETURN OBJECT_CONSTRUCT('error', 'warehouse, mcp_server, agents (at least one) and access_roles (at least one) are required');
   END IF;
   IF (ARRAY_SIZE(SPLIT(server, '.')) != 3) THEN
     RETURN OBJECT_CONSTRUCT('error', 'mcp_server must be fully qualified: DB.SCHEMA.NAME');
   END IF;
-  IF (NOT REGEXP_LIKE(role_name, id_pattern) OR NOT REGEXP_LIKE(wh, id_pattern)
-      OR NOT REGEXP_LIKE(server, id_pattern) OR NOT REGEXP_LIKE(oauth, id_pattern)
-      OR NOT REGEXP_LIKE(agent, id_pattern)
+  IF (NOT REGEXP_LIKE(wh, role_pattern) OR NOT REGEXP_LIKE(server, id_pattern)
+      OR NOT REGEXP_LIKE(oauth, role_pattern)
       OR (analyst IS NOT NULL AND NOT REGEXP_LIKE(analyst, id_pattern))
       OR (search IS NOT NULL AND NOT REGEXP_LIKE(search, id_pattern))) THEN
-    RETURN OBJECT_CONSTRUCT('error', 'Invalid object name in config; use plain DB.SCHEMA.NAME identifiers');
+    RETURN OBJECT_CONSTRUCT('error', 'Invalid object name in config; use plain identifiers (DB.SCHEMA.NAME for objects)');
   END IF;
+  FOR i IN 0 TO ARRAY_SIZE(roles) - 1 DO
+    IF (NOT REGEXP_LIKE(roles[i]::STRING, role_pattern)
+        OR UPPER(roles[i]::STRING) IN ('ACCOUNTADMIN', 'SECURITYADMIN', 'ORGADMIN', 'GLOBALORGADMIN')) THEN
+      RETURN OBJECT_CONSTRUCT('error', 'Invalid or admin role in access_roles at index ' || i);
+    END IF;
+  END FOR;
   IF (CONTAINS(TO_JSON(CFG), dollar2)) THEN
     RETURN OBJECT_CONSTRUCT('error', 'Config must not contain a double dollar sign');
   END IF;
   db  := SPLIT_PART(server, '.', 1);
   sch := SPLIT_PART(server, '.', 2);
 
-  -- Role and connection grants (content grants on tables, semantic views and
-  -- search services stay with the owner of that content)
-  EXECUTE IMMEDIATE 'CREATE ROLE IF NOT EXISTS ' || role_name;
-  EXECUTE IMMEDIATE 'GRANT ROLE ' || role_name || ' TO ROLE SYSADMIN';
-  EXECUTE IMMEDIATE 'GRANT DATABASE ROLE SNOWFLAKE.CORTEX_USER TO ROLE ' || role_name;
-  EXECUTE IMMEDIATE 'GRANT USAGE ON WAREHOUSE ' || wh || ' TO ROLE ' || role_name;
-  EXECUTE IMMEDIATE 'GRANT USAGE ON DATABASE ' || db || ' TO ROLE ' || role_name;
-  EXECUTE IMMEDIATE 'GRANT USAGE ON SCHEMA ' || db || '.' || sch || ' TO ROLE ' || role_name;
-  EXECUTE IMMEDIATE 'GRANT USAGE ON AGENT ' || agent || ' TO ROLE ' || role_name;
-  IF (analyst IS NOT NULL) THEN
-    EXECUTE IMMEDIATE 'GRANT USAGE ON AGENT ' || analyst || ' TO ROLE ' || role_name;
-  END IF;
-  IF (search IS NOT NULL) THEN
-    EXECUTE IMMEDIATE 'GRANT USAGE ON CORTEX SEARCH SERVICE ' || search || ' TO ROLE ' || role_name;
-  END IF;
-  EXECUTE IMMEDIATE 'GRANT USAGE ON PROCEDURE ' || db || '.' || sch
-                    || '.RUN_AI_FUNCTION(STRING, STRING, STRING, STRING, STRING, STRING, STRING, STRING, STRING, STRING, NUMBER) TO ROLE ' || role_name;
+  -- ------------------------------------------------------------ agent tools
+  -- First agent is cortex_agent; others are cortex_agent_<name>.
+  FOR i IN 0 TO ARRAY_SIZE(agents) - 1 DO
+    a := agents[i];
+    IF (NOT REGEXP_LIKE(a:identifier::STRING, id_pattern)) THEN
+      RETURN OBJECT_CONSTRUCT('error', 'Invalid agent identifier at index ' || i);
+    END IF;
+    IF (i = 0) THEN
+      tool_name := 'cortex_agent';
+    ELSE
+      IF (NOT REGEXP_LIKE(COALESCE(a:name::STRING, ''), '^[a-z][a-z0-9_]{1,40}$')) THEN
+        RETURN OBJECT_CONSTRUCT('error', 'Agent at index ' || i || ' needs a lowercase name, e.g. "marketing"');
+      END IF;
+      tool_name := 'cortex_agent_' || a:name::STRING;
+    END IF;
+    tools := ARRAY_APPEND(tools, OBJECT_CONSTRUCT(
+      'name', tool_name, 'title', COALESCE(a:title::STRING, 'Cortex Agent'), 'type', 'CORTEX_AGENT_RUN',
+      'identifier', a:identifier::STRING,
+      'description', COALESCE(a:description::STRING,
+        'Answers natural-language business questions with a Snowflake Cortex Agent that picks the right semantic views and document search services, runs governed queries and returns a grounded answer.'),
+      'annotations', read_only));
+  END FOR;
 
-  -- Core tools
-  tools := ARRAY_APPEND(tools, OBJECT_CONSTRUCT(
-    'name', 'cortex_agent', 'title', 'Cortex Agent', 'type', 'CORTEX_AGENT_RUN', 'identifier', agent,
-    'description', COALESCE(CFG:agent_description::STRING,
-      'Answers natural-language business questions with a Snowflake Cortex Agent that picks the right semantic views and document search services, runs governed queries and returns a grounded answer. Use first for questions about the business data.'),
-    'annotations', read_only));
+  -- ------------------------------------------------------------- core tools
   tools := ARRAY_APPEND(tools, OBJECT_CONSTRUCT(
     'name', 'cortex_ai_function', 'title', 'Cortex AI Function', 'type', 'GENERIC',
     'identifier', db || '.' || sch || '.RUN_AI_FUNCTION',
-    'description', 'Runs a Snowflake Cortex AI Function (AI_COMPLETE, AI_CLASSIFY, AI_EXTRACT, AI_SENTIMENT, AI_TRANSLATE, AI_FILTER, AI_AGG, AI_SUMMARIZE_AGG) on one text or on a table column (first row_limit rows, default 100, max 1000). Read only.',
+    'description', 'Runs a Snowflake Cortex AI Function (AI_COMPLETE, AI_CLASSIFY, AI_EXTRACT, AI_SENTIMENT, AI_TRANSLATE, AI_FILTER, AI_AGG, AI_SUMMARIZE_AGG) on one text or on a table column (first row_limit rows, default 100, max 1000), with your Snowflake roles. Read only.',
     'annotations', read_only,
     'config', OBJECT_CONSTRUCT('type', 'procedure', 'warehouse', wh, 'query_timeout', 300,
       'input_schema', OBJECT_CONSTRUCT('type', 'object',
         'properties', OBJECT_CONSTRUCT(
-          'function_name', OBJECT_CONSTRUCT('type', 'string', 'description', 'One of: AI_COMPLETE, AI_CLASSIFY, AI_EXTRACT, AI_SENTIMENT, AI_TRANSLATE, AI_FILTER, AI_AGG, AI_SUMMARIZE_AGG'),
-          'text',          OBJECT_CONSTRUCT('type', 'string', 'description', 'A single text to process. Use this or table_name + column_name.'),
-          'table_name',    OBJECT_CONSTRUCT('type', 'string', 'description', 'Fully qualified table or view, e.g. DB.SCHEMA.TABLE'),
-          'column_name',   OBJECT_CONSTRUCT('type', 'string', 'description', 'Text column to process'),
+          'function_name',   OBJECT_CONSTRUCT('type', 'string', 'description', 'One of: AI_COMPLETE, AI_CLASSIFY, AI_EXTRACT, AI_SENTIMENT, AI_TRANSLATE, AI_FILTER, AI_AGG, AI_SUMMARIZE_AGG'),
+          'text',            OBJECT_CONSTRUCT('type', 'string', 'description', 'A single text to process. Use this or table_name + column_name.'),
+          'table_name',      OBJECT_CONSTRUCT('type', 'string', 'description', 'Fully qualified table or view, e.g. DB.SCHEMA.TABLE'),
+          'column_name',     OBJECT_CONSTRUCT('type', 'string', 'description', 'Text column to process'),
           'instruction',     OBJECT_CONSTRUCT('type', 'string', 'description', 'AI_COMPLETE, AI_FILTER, AI_AGG: what to do, or for AI_FILTER a yes/no question'),
           'categories',      OBJECT_CONSTRUCT('type', 'string', 'description', 'AI_CLASSIFY: comma-separated labels, at least 2, e.g. billing, shipping, returns'),
           'fields',          OBJECT_CONSTRUCT('type', 'string', 'description', 'AI_EXTRACT: JSON object of field name to question, e.g. {"order_id": "What is the order number?"}'),
           'source_language', OBJECT_CONSTRUCT('type', 'string', 'description', 'AI_TRANSLATE: source language code, e.g. fr. Empty means detect'),
           'target_language', OBJECT_CONSTRUCT('type', 'string', 'description', 'AI_TRANSLATE: target language code. Default en'),
           'model',           OBJECT_CONSTRUCT('type', 'string', 'description', 'AI_COMPLETE: model name. Default claude-sonnet-4-5'),
-          'row_limit',     OBJECT_CONSTRUCT('type', 'number', 'description', 'Rows to process in column mode. Default 100, max 1000')),
+          'row_limit',       OBJECT_CONSTRUCT('type', 'number', 'description', 'Rows to process in column mode. Default 100, max 1000')),
         'required', ARRAY_CONSTRUCT('function_name')))));
-  tools := ARRAY_APPEND(tools, OBJECT_CONSTRUCT(
-    'name', 'execute_sql', 'title', 'Execute SQL', 'type', 'SYSTEM_EXECUTE_SQL',
-    'description', 'Runs one SQL statement with the caller''s Snowflake role and returns the result. Use for discovery (SHOW SEMANTIC VIEWS, SHOW CORTEX SEARCH SERVICES, SHOW AGENTS, DESCRIBE), querying a semantic view with SEMANTIC_VIEW(), SQL the user provides, and ad hoc queries.',
-    'config', OBJECT_CONSTRUCT('read_only', FALSE, 'warehouse', wh, 'query_timeout', 300)));
+  IF (with_sql) THEN
+    tools := ARRAY_APPEND(tools, OBJECT_CONSTRUCT(
+      'name', 'execute_sql', 'title', 'Execute SQL', 'type', 'SYSTEM_EXECUTE_SQL',
+      'description', 'Runs one SQL statement as you, with your default Snowflake role and your secondary roles, and returns the result. Use for discovery (SHOW SEMANTIC VIEWS, SHOW CORTEX SEARCH SERVICES, SHOW AGENTS, DESCRIBE), querying a semantic view with SEMANTIC_VIEW(), AI functions in SQL, SQL the user provides, and ad hoc queries. USE ROLE is not available; CREATE statements use your default role.',
+      'config', OBJECT_CONSTRUCT('read_only', FALSE, 'warehouse', wh, 'query_timeout', 300)));
+  END IF;
 
-  -- Optional tools
+  -- --------------------------------------------------------- optional tools
   IF (analyst IS NOT NULL) THEN
     tools := ARRAY_APPEND(tools, OBJECT_CONSTRUCT(
       'name', 'cortex_analyst', 'title', 'Cortex Analyst', 'type', 'CORTEX_AGENT_RUN', 'identifier', analyst,
@@ -246,15 +268,14 @@ BEGIN
         'Searches unstructured documents with Snowflake Cortex Search and returns the most relevant passages.')));
   END IF;
 
-  -- Customer write tools (stored procedures)
+  -- ------------------------------------------ customer write tools (procedures)
+  -- Who may call them is decided by grants on the procedures, not here.
   FOR i IN 0 TO ARRAY_SIZE(writes) - 1 DO
     w := writes[i];
     IF (NOT REGEXP_LIKE(w:name::STRING, '^[a-z][a-z0-9_]{1,63}$')
-        OR NOT REGEXP_LIKE(w:procedure::STRING, id_pattern)
-        OR NOT REGEXP_LIKE(w:signature::STRING, '^[A-Za-z0-9_, ]*$')) THEN
-      RETURN OBJECT_CONSTRUCT('error', 'Invalid write tool at index ' || i || ': check name, procedure and signature');
+        OR NOT REGEXP_LIKE(w:procedure::STRING, id_pattern)) THEN
+      RETURN OBJECT_CONSTRUCT('error', 'Invalid write tool at index ' || i || ': check name and procedure');
     END IF;
-    EXECUTE IMMEDIATE 'GRANT USAGE ON PROCEDURE ' || w:procedure::STRING || '(' || w:signature::STRING || ') TO ROLE ' || role_name;
     tools := ARRAY_APPEND(tools, OBJECT_CONSTRUCT(
       'name', w:name::STRING, 'title', COALESCE(w:title::STRING, w:name::STRING), 'type', 'GENERIC',
       'identifier', w:procedure::STRING, 'description', w:description::STRING,
@@ -265,27 +286,36 @@ BEGIN
         'input_schema', w:input_schema)));
   END FOR;
 
-  -- MCP server (replace drops grants, so the grant follows immediately)
+  -- ---------------------------------------------- MCP server and access grants
+  -- CREATE OR REPLACE keeps the name and URL; grants are re-applied right after.
   spec := TO_JSON(OBJECT_CONSTRUCT('tools', tools));
-  stmt := 'CREATE OR REPLACE MCP SERVER ' || server || ' FROM SPECIFICATION ' || dollar2 || spec || dollar2;
-  EXECUTE IMMEDIATE stmt;
-  EXECUTE IMMEDIATE 'GRANT USAGE ON MCP SERVER ' || server || ' TO ROLE ' || role_name;
-
-  -- OAuth integration for Gemini (kept if it already exists, so existing
-  -- connections and client secrets keep working)
-  EXECUTE IMMEDIATE 'CREATE SECURITY INTEGRATION IF NOT EXISTS ' || oauth || '
-    TYPE = OAUTH OAUTH_CLIENT = CUSTOM OAUTH_CLIENT_TYPE = ''CONFIDENTIAL''
-    OAUTH_REDIRECT_URI = ''https://vertexaisearch.cloud.google.com/oauth-redirect''
-    OAUTH_USE_SECONDARY_ROLES = NONE OAUTH_ISSUE_REFRESH_TOKENS = TRUE
-    ALLOWED_ROLES_LIST = (''' || role_name || ''') ENABLED = TRUE';
-
-  -- Optional: grant the role to named users
-  FOR i IN 0 TO ARRAY_SIZE(users) - 1 DO
-    IF (NOT REGEXP_LIKE(users[i]::STRING, '^[A-Za-z_][A-Za-z0-9_$]*$')) THEN
-      RETURN OBJECT_CONSTRUCT('error', 'Invalid user name at index ' || i);
-    END IF;
-    EXECUTE IMMEDIATE 'GRANT ROLE ' || role_name || ' TO USER ' || users[i]::STRING;
+  EXECUTE IMMEDIATE 'CREATE OR REPLACE MCP SERVER ' || server || ' FROM SPECIFICATION ' || dollar2 || spec || dollar2;
+  FOR i IN 0 TO ARRAY_SIZE(roles) - 1 DO
+    r := roles[i]::STRING;
+    EXECUTE IMMEDIATE 'GRANT USAGE ON DATABASE ' || db || ' TO ROLE ' || r;
+    EXECUTE IMMEDIATE 'GRANT USAGE ON SCHEMA ' || db || '.' || sch || ' TO ROLE ' || r;
+    EXECUTE IMMEDIATE 'GRANT USAGE ON MCP SERVER ' || server || ' TO ROLE ' || r;
+    EXECUTE IMMEDIATE 'GRANT USAGE ON PROCEDURE ' || db || '.' || sch
+                      || '.RUN_AI_FUNCTION(STRING, STRING, STRING, STRING, STRING, STRING, STRING, STRING, STRING, STRING, NUMBER) TO ROLE ' || r;
+    EXECUTE IMMEDIATE 'GRANT USAGE ON WAREHOUSE ' || wh || ' TO ROLE ' || r;
   END FOR;
+
+  -- ---------------------------------------------------- OAuth integration
+  -- Gemini signs users in with Snowflake OAuth. Sessions use the user's default
+  -- role plus default secondary roles; admin roles stay blocked by Snowflake.
+  -- An existing integration is left unchanged (its client secret keeps working);
+  -- the result reports its settings so you can check them.
+  SHOW SECURITY INTEGRATIONS;
+  SELECT COUNT(*) INTO :oauth_found FROM TABLE(RESULT_SCAN(LAST_QUERY_ID())) WHERE "name" = :oauth;
+  IF (oauth_found = 0) THEN
+    EXECUTE IMMEDIATE 'CREATE SECURITY INTEGRATION ' || oauth || '
+      TYPE = OAUTH OAUTH_CLIENT = CUSTOM OAUTH_CLIENT_TYPE = ''CONFIDENTIAL''
+      OAUTH_REDIRECT_URI = ''https://vertexaisearch.cloud.google.com/oauth-redirect''
+      OAUTH_ISSUE_REFRESH_TOKENS = TRUE
+      OAUTH_USE_SECONDARY_ROLES = IMPLICIT
+      IS_AGENTIC = TRUE
+      ENABLED = TRUE';
+  END IF;
 
   url := 'https://' || LOWER(REPLACE(CURRENT_ORGANIZATION_NAME() || '-' || CURRENT_ACCOUNT_NAME(), '_', '-'))
          || '.snowflakecomputing.com/api/v2/databases/' || db || '/schemas/' || sch
@@ -294,8 +324,9 @@ BEGIN
   RETURN OBJECT_CONSTRUCT(
     'mcp_url', url,
     'tools', ARRAY_SIZE(tools),
-    'role', role_name,
+    'access_roles', roles,
     'oauth_integration', oauth,
-    'next_step', 'Run SELECT SYSTEM$SHOW_OAUTH_CLIENT_SECRETS(''' || oauth || ''') yourself and enter the client ID and secret, with mcp_url, when connecting the Snowflake plugin in Gemini. Never commit them.');
+    'oauth_integration_created', oauth_found = 0,
+    'next_step', 'Run SELECT SYSTEM$SHOW_OAUTH_CLIENT_SECRETS(''' || oauth || ''') yourself and enter the client ID and secret, with mcp_url, when connecting the Snowflake plugin in Gemini. Never commit them. If the integration already existed, check it with DESCRIBE SECURITY INTEGRATION: OAUTH_USE_SECONDARY_ROLES should be IMPLICIT, IS_AGENTIC TRUE, ALLOWED_ROLES_LIST empty.');
 END;
 $$;

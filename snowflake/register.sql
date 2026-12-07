@@ -1,12 +1,22 @@
 -- =============================================================================
 -- Snowflake plugin for Gemini Agent: register (fill in, then run)
 --
--- Run after snowflake/install.sql, as ACCOUNTADMIN (or a role that can create
--- roles, MCP servers and security integrations). Safe to re-run: it updates
--- the MCP server tool list and keeps an existing OAuth integration.
+-- How access works: Gemini runs as the signed-in Snowflake user, with their
+-- default role and their default secondary roles, the same as CoCo and CoWork.
+-- So a user gets exactly the access their roles already give them. This file
+-- doesn't create roles or grant content. It only:
+--   - creates the MCP server with the tools below,
+--   - lets ACCESS_ROLES use the MCP server, RUN_AI_FUNCTION and the warehouse,
+--   - creates the OAuth integration for Gemini (if it doesn't exist yet).
 --
+-- To cap what any agent may do for your users (read only, writes only in a
+-- sandbox, no admin roles), use a Restricted Session Scope:
+-- snowflake/agent-guardrails.sql.
+--
+-- Run after snowflake/install.sql, as ACCOUNTADMIN (or a role that can create
+-- MCP servers and security integrations and grant on these objects). Safe to
+-- re-run: it updates the tool list and keeps the URL and OAuth integration.
 -- Not sure about a value? See snowflake/find-your-values.md.
--- The result shows mcp_url and the next step for the OAuth client secret.
 -- =============================================================================
 
 USE ROLE ACCOUNTADMIN;
@@ -15,48 +25,45 @@ CALL <YOUR_DATABASE>.<YOUR_SCHEMA>.SETUP_GEMINI_PLUGIN(PARSE_JSON($$
 {
   "mcp_server":        "<YOUR_DATABASE>.<YOUR_SCHEMA>.GEMINI_PLUGIN_MCP",
   "warehouse":         "<YOUR_WAREHOUSE>",
-  "role":              "GEMINI_PLUGIN_ROLE",
   "oauth_integration": "GEMINI_PLUGIN_OAUTH",
 
-  "agent":             "<DB.SCHEMA.YOUR_CORTEX_AGENT>",
-  "agent_description": "Optional: what your agent knows about, e.g. sales, finance and support policies.",
+  "access_roles":      ["<ROLE_THAT_USES_YOUR_SOLUTION>"],
+
+  "agents": [
+    {
+      "identifier":  "<DB.SCHEMA.YOUR_CORTEX_AGENT>",
+      "description": "What this agent knows about, e.g. marketing campaigns, leads and spend."
+    }
+  ],
 
   "analyst_agent":     "",
   "search_service":    "",
+  "execute_sql":       true,
 
-  "grant_to_users":    [],
-
-  "write_tools": [
-    {
-      "name":        "example_create_record",
-      "title":       "Create Record",
-      "procedure":   "<DB.SCHEMA.YOUR_PROCEDURE>",
-      "signature":   "STRING, STRING",
-      "description": "What the procedure does, what it changes and what it returns.",
-      "destructive": false,
-      "idempotent":  false,
-      "input_schema": {
-        "type": "object",
-        "properties": {
-          "arg_one": { "type": "string", "description": "..." },
-          "arg_two": { "type": "string", "description": "..." }
-        },
-        "required": ["arg_one"]
-      }
-    }
-  ]
+  "write_tools": []
 }
 $$));
 
 -- Field notes
---   agent           Required. A Cortex Agent your users can use. Attach your
---                   semantic views and search services to it; Gemini gets new
---                   ones on the next call, with no change here.
+--   access_roles    Required. The roles whose users may use Gemini, usually the
+--                   role your solution already requires (e.g.
+--                   MARKETING_ENGINEER). Users don't need it as their default
+--                   role: secondary roles are active in Gemini sessions.
+--                   Admin roles are rejected.
+--   agents          Required. The first becomes tool cortex_agent. Add more
+--                   with a "name" to get cortex_agent_<name>, e.g.
+--                   {"name": "finance", "identifier": "...", "description": "..."}.
+--                   Users still need USAGE on each agent through their roles.
 --   analyst_agent   Optional. An Analyst-only agent for one main semantic view.
---                   Empty = no cortex_analyst tool.
---   search_service  Optional. Empty = no cortex_search tool.
---   write_tools     Optional. Remove the example or set [] for none. signature
---                   is the procedure's argument types, as in SHOW PROCEDURES.
---   grant_to_users  Optional. Snowflake user names to grant the role to.
---   Content grants (SELECT on tables and semantic views your agent uses) stay
---   with you: grant them to the role as usual.
+--   search_service  Optional. A Cortex Search service for the cortex_search tool.
+--   execute_sql     Optional, default true. Runs SQL as the user. Set false if
+--                   Gemini should only use the agents and tools above.
+--   write_tools     Optional. Your stored procedures, for example:
+--                   {"name": "create_case", "title": "Create Case",
+--                    "procedure": "DB.SCHEMA.CREATE_CASE",
+--                    "description": "Creates a case. Returns the case_id.",
+--                    "destructive": false, "idempotent": false,
+--                    "input_schema": {"type": "object",
+--                      "properties": {"customer_id": {"type": "string", "description": "..."}},
+--                      "required": ["customer_id"]}}
+--                   Who may call each procedure is set by your grants on it.

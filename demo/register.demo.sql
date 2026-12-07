@@ -1,8 +1,9 @@
 -- =============================================================================
 -- Demo: snowflake/register.sql filled in for GEMINI_DEMO.TPCH
 --
--- Order: demo/tpch-content.sql -> snowflake/install.sql (PLUGIN_DB =
--- 'GEMINI_DEMO', PLUGIN_SCHEMA = 'TPCH') -> this file -> demo/testers.sql
+-- Order: demo/tpch-content.sql -> demo/roles.sql -> demo/guardrails.sql ->
+-- snowflake/install.sql (PLUGIN_DB = 'GEMINI_DEMO', PLUGIN_SCHEMA = 'TPCH') ->
+-- this file -> demo/testers.sql
 -- =============================================================================
 
 USE ROLE ACCOUNTADMIN;
@@ -11,11 +12,16 @@ CALL GEMINI_DEMO.TPCH.SETUP_GEMINI_PLUGIN(PARSE_JSON($$
 {
   "mcp_server":        "GEMINI_DEMO.TPCH.GEMINI_PLUGIN_MCP",
   "warehouse":         "GEMINI_WH",
-  "role":              "GEMINI_PLUGIN_ROLE",
   "oauth_integration": "GEMINI_PLUGIN_OAUTH",
 
-  "agent":             "GEMINI_DEMO.TPCH.TPCH_BUSINESS_AGENT",
-  "agent_description": "Answers business questions with a Snowflake Cortex Agent over TPC-H sales data (orders, revenue, customers, market segments, nations, regions) and support policy documents (returns, shipping SLAs, pricing and discounts, warranty, escalation). Use first for questions about this data, including ones that mix data and policy.",
+  "access_roles":      ["DEMO_MARKETING_ENGINEER"],
+
+  "agents": [
+    {
+      "identifier":  "GEMINI_DEMO.TPCH.TPCH_BUSINESS_AGENT",
+      "description": "Answers business questions with a Snowflake Cortex Agent over TPC-H sales data (orders, revenue, customers, market segments, nations, regions) and support policy documents (returns, shipping SLAs, pricing and discounts, warranty, escalation). Use first for questions about this data, including ones that mix data and policy."
+    }
+  ],
 
   "analyst_agent":       "GEMINI_DEMO.TPCH.TPCH_SALES_AGENT",
   "analyst_description": "Answers a single quantitative question about TPC-H orders, revenue, customers, market segments, nations and regions by running governed SQL over a semantic view and returning the result.",
@@ -23,14 +29,13 @@ CALL GEMINI_DEMO.TPCH.SETUP_GEMINI_PLUGIN(PARSE_JSON($$
   "search_service":      "GEMINI_DEMO.TPCH.SUPPORT_DOCS_SEARCH",
   "search_description":  "Searches support policy documents: returns, shipping times and SLAs, pricing and bulk discounts, warranty terms, escalation process.",
 
-  "grant_to_users": [],
+  "execute_sql": true,
 
   "write_tools": [
     {
       "name":        "create_ticket",
       "title":       "Create Support Ticket",
       "procedure":   "GEMINI_DEMO.TPCH.CREATE_SUPPORT_TICKET",
-      "signature":   "NUMBER, STRING, STRING, STRING",
       "description": "Creates a support ticket for an existing customer. Returns the new ticket_id.",
       "destructive": false,
       "idempotent":  false,
@@ -49,7 +54,6 @@ CALL GEMINI_DEMO.TPCH.SETUP_GEMINI_PLUGIN(PARSE_JSON($$
       "name":        "update_ticket",
       "title":       "Update Ticket Status",
       "procedure":   "GEMINI_DEMO.TPCH.UPDATE_TICKET_STATUS",
-      "signature":   "STRING, STRING, STRING",
       "description": "Changes the status of an existing support ticket, with an optional reason.",
       "destructive": false,
       "idempotent":  true,
