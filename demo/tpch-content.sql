@@ -1,14 +1,14 @@
 -- =============================================================================
--- Snowflake plugin for Gemini Agent: backend setup
--- Creates GEMINI_DEMO.TPCH (data, semantic view, search, agent, write procs),
--- the MCP server, and the OAuth integration used by Gemini.
--- Run as ACCOUNTADMIN. Safe to re-run.
+-- Demo layer 3 (content): TPC-H data, support tickets, support docs + Cortex
+-- Search, semantic view and Cortex Agents in GEMINI_DEMO.TPCH.
+-- This is example content. Customers bring their own objects instead.
+-- Run as ACCOUNTADMIN before demo/connect.demo.sql. Safe to re-run.
 -- =============================================================================
 
 USE ROLE ACCOUNTADMIN;
 
 -- -----------------------------------------------------------------------------
--- 1. Warehouse, role, database
+-- 1. Warehouse, role, database (connect.sql re-applies the role grants; both are idempotent)
 -- -----------------------------------------------------------------------------
 CREATE WAREHOUSE IF NOT EXISTS GEMINI_WH
   WAREHOUSE_SIZE = 'XSMALL' AUTO_SUSPEND = 60 AUTO_RESUME = TRUE INITIALLY_SUSPENDED = TRUE;
@@ -229,7 +229,7 @@ CREATE OR REPLACE SEMANTIC VIEW TPCH_SALES_SV
 GRANT SELECT ON SEMANTIC VIEW TPCH_SALES_SV TO ROLE GEMINI_PLUGIN_ROLE;
 
 -- -----------------------------------------------------------------------------
--- 6a. Sales agent (Analyst only). Exposed as MCP tool tpch_sales_analyst.
+-- 6a. Sales agent (Analyst only). Backs the optional cortex_analyst MCP tool.
 --     A direct CORTEX_ANALYST_MESSAGE tool only returns SQL; the agent runs it.
 -- -----------------------------------------------------------------------------
 CREATE OR REPLACE AGENT TPCH_SALES_AGENT
@@ -254,7 +254,7 @@ CREATE OR REPLACE AGENT TPCH_SALES_AGENT
 GRANT USAGE ON AGENT TPCH_SALES_AGENT TO ROLE GEMINI_PLUGIN_ROLE;
 
 -- -----------------------------------------------------------------------------
--- 6. Cortex Agent (orchestrates Analyst + Search)
+-- 6. Cortex Agent (orchestrates Analyst + Search). Backs the cortex_agent MCP tool.
 -- -----------------------------------------------------------------------------
 CREATE OR REPLACE AGENT TPCH_BUSINESS_AGENT
   COMMENT = 'Answers TPC-H business questions that combine sales data with support policy documents.'
@@ -285,180 +285,3 @@ CREATE OR REPLACE AGENT TPCH_BUSINESS_AGENT
   $$;
 
 GRANT USAGE ON AGENT TPCH_BUSINESS_AGENT TO ROLE GEMINI_PLUGIN_ROLE;
-
--- -----------------------------------------------------------------------------
--- 7. MCP server (grants are dropped on replace, so they follow immediately)
---    execute_sql (SYSTEM_EXECUTE_SQL) runs with read_only: false, so the caller's
---    role decides what SQL can do. Its annotations can't be overridden.
--- -----------------------------------------------------------------------------
-CREATE OR REPLACE MCP SERVER GEMINI_DEMO.TPCH.GEMINI_PLUGIN_MCP
-  FROM SPECIFICATION $$
-  tools:
-    - name: "tpch_sales_analyst"
-      title: "TPC-H Sales Analyst"
-      type: "CORTEX_AGENT_RUN"
-      identifier: "GEMINI_DEMO.TPCH.TPCH_SALES_AGENT"
-      description: "Answers natural-language questions about TPC-H orders, revenue, customers, market segments, nations and regions by running governed SQL over a semantic view and returning the result."
-      annotations:
-        readOnlyHint: true
-        destructiveHint: false
-        openWorldHint: false
-    - name: "support_docs_search"
-      title: "Support Docs Search"
-      type: "CORTEX_SEARCH_SERVICE_QUERY"
-      identifier: "GEMINI_DEMO.TPCH.SUPPORT_DOCS_SEARCH"
-      description: "Searches support policy documents: returns, shipping times and SLAs, pricing and bulk discounts, warranty terms, escalation process."
-    - name: "tpch_business_agent"
-      title: "TPC-H Business Agent"
-      type: "CORTEX_AGENT_RUN"
-      identifier: "GEMINI_DEMO.TPCH.TPCH_BUSINESS_AGENT"
-      description: "Answers multi-step business questions that combine TPC-H sales data with support policy documents."
-      annotations:
-        readOnlyHint: true
-        destructiveHint: false
-        openWorldHint: false
-    - name: "create_support_ticket"
-      title: "Create Support Ticket"
-      type: "GENERIC"
-      identifier: "GEMINI_DEMO.TPCH.CREATE_SUPPORT_TICKET"
-      description: "Creates a support ticket for an existing customer. Returns the new ticket_id."
-      annotations:
-        readOnlyHint: false
-        destructiveHint: false
-        idempotentHint: false
-        openWorldHint: false
-      config:
-        type: "procedure"
-        warehouse: "GEMINI_WH"
-        query_timeout: 60
-        input_schema:
-          type: "object"
-          properties:
-            customer_key:
-              type: "number"
-              description: "Customer number, e.g. 1234"
-            category:
-              type: "string"
-              description: "One of: damaged_item, late_delivery, billing, return, wrong_item, other"
-            description:
-              type: "string"
-              description: "Short description of the issue"
-            priority:
-              type: "string"
-              description: "One of: low, medium, high, critical. Default medium"
-          required: ["customer_key", "category", "description"]
-    - name: "update_ticket_status"
-      title: "Update Ticket Status"
-      type: "GENERIC"
-      identifier: "GEMINI_DEMO.TPCH.UPDATE_TICKET_STATUS"
-      description: "Changes the status of an existing support ticket, with an optional reason."
-      annotations:
-        readOnlyHint: false
-        destructiveHint: false
-        idempotentHint: true
-        openWorldHint: false
-      config:
-        type: "procedure"
-        warehouse: "GEMINI_WH"
-        query_timeout: 60
-        input_schema:
-          type: "object"
-          properties:
-            ticket_id:
-              type: "string"
-              description: "Ticket ID, e.g. T-1001"
-            status:
-              type: "string"
-              description: "One of: OPEN, ON_HOLD, ESCALATED, RESOLVED, CLOSED"
-            reason:
-              type: "string"
-              description: "Optional reason, e.g. duplicate"
-          required: ["ticket_id", "status"]
-    - name: "execute_sql"
-      title: "Execute SQL"
-      type: "SYSTEM_EXECUTE_SQL"
-      description: "Runs a SQL statement in Snowflake with the caller's role and returns the result. Use for SQL the user provides, ad hoc queries, and metadata (SHOW, DESCRIBE). Prefer tpch_sales_analyst or tpch_business_agent for natural-language business questions."
-      config:
-        read_only: false
-        warehouse: "GEMINI_WH"
-        query_timeout: 300
-  $$;
-
-GRANT USAGE ON MCP SERVER GEMINI_DEMO.TPCH.GEMINI_PLUGIN_MCP TO ROLE GEMINI_PLUGIN_ROLE;
-
--- -----------------------------------------------------------------------------
--- 8. OAuth integration for Gemini (3-legged, confidential client)
--- -----------------------------------------------------------------------------
-CREATE SECURITY INTEGRATION IF NOT EXISTS GEMINI_PLUGIN_OAUTH
-  TYPE = OAUTH
-  OAUTH_CLIENT = CUSTOM
-  OAUTH_CLIENT_TYPE = 'CONFIDENTIAL'
-  OAUTH_REDIRECT_URI = 'https://vertexaisearch.cloud.google.com/oauth-redirect'
-  OAUTH_USE_SECONDARY_ROLES = NONE
-  OAUTH_ISSUE_REFRESH_TOKENS = TRUE
-  ALLOWED_ROLES_LIST = ('GEMINI_PLUGIN_ROLE')
-  ENABLED = TRUE;
-
--- Client ID/secret for Gemini: run manually, share through a secure channel, never commit.
--- SELECT SYSTEM$SHOW_OAUTH_CLIENT_SECRETS('GEMINI_PLUGIN_OAUTH');
-
--- -----------------------------------------------------------------------------
--- 9. Tester users (Google Gemini Factory)
---    Passwords are set separately with a random value and shared privately.
---    The user-level network policy lets testers and Gemini's OAuth calls through
---    without changing the account network policy.
--- -----------------------------------------------------------------------------
-CREATE USER IF NOT EXISTS SUNNYWALIA LOGIN_NAME = 'sunnywalia@google.com' EMAIL = 'sunnywalia@google.com'
-  DISPLAY_NAME = 'Sunny Walia (Google)' TYPE = PERSON
-  DEFAULT_ROLE = GEMINI_PLUGIN_ROLE DEFAULT_WAREHOUSE = GEMINI_WH MUST_CHANGE_PASSWORD = TRUE;
-CREATE USER IF NOT EXISTS UNNAYANJAIN LOGIN_NAME = 'unnayanjain@google.com' EMAIL = 'unnayanjain@google.com'
-  DISPLAY_NAME = 'Unnayan Jain (Google)' TYPE = PERSON
-  DEFAULT_ROLE = GEMINI_PLUGIN_ROLE DEFAULT_WAREHOUSE = GEMINI_WH MUST_CHANGE_PASSWORD = TRUE;
--- Snowflake-side test user that mirrors the Google testers
-CREATE USER IF NOT EXISTS HEYDARI LOGIN_NAME = 'heydari@gmail.com' EMAIL = 'heydari@gmail.com'
-  DISPLAY_NAME = 'Heydari (Snowflake test)' TYPE = PERSON
-  DEFAULT_ROLE = GEMINI_PLUGIN_ROLE DEFAULT_WAREHOUSE = GEMINI_WH MUST_CHANGE_PASSWORD = TRUE;
-GRANT ROLE GEMINI_PLUGIN_ROLE TO USER SUNNYWALIA;
-GRANT ROLE GEMINI_PLUGIN_ROLE TO USER UNNAYANJAIN;
-GRANT ROLE GEMINI_PLUGIN_ROLE TO USER HEYDARI;
-
-CREATE NETWORK RULE IF NOT EXISTS GEMINI_DEMO.TPCH.GEMINI_TESTERS_ALLOW_ALL
-  MODE = INGRESS TYPE = IPV4 VALUE_LIST = ('0.0.0.0/0') COMMENT = 'Google Gemini tester users only';
-CREATE NETWORK POLICY IF NOT EXISTS GEMINI_TESTERS_POLICY
-  ALLOWED_NETWORK_RULE_LIST = ('GEMINI_DEMO.TPCH.GEMINI_TESTERS_ALLOW_ALL')
-  COMMENT = 'Applied only to Google Gemini tester users';
-ALTER USER SUNNYWALIA  SET NETWORK_POLICY = GEMINI_TESTERS_POLICY;
-ALTER USER UNNAYANJAIN SET NETWORK_POLICY = GEMINI_TESTERS_POLICY;
-ALTER USER HEYDARI     SET NETWORK_POLICY = GEMINI_TESTERS_POLICY;
-
--- Gemini's servers call /oauth/token-request from Google Cloud IPs, so the
--- integration needs the same policy or the account policy blocks the exchange.
-ALTER SECURITY INTEGRATION GEMINI_PLUGIN_OAUTH SET NETWORK_POLICY = 'GEMINI_TESTERS_POLICY';
-
--- Guard: re-apply the tester policies hourly during the evaluation window,
--- in case an account-level automation resets network policies.
-CREATE OR REPLACE PROCEDURE GEMINI_DEMO.TPCH.ENSURE_TESTER_ACCESS()
-RETURNS STRING
-LANGUAGE SQL
-EXECUTE AS OWNER
-AS
-$$
-BEGIN
-  IF (CURRENT_DATE() > '2026-12-31'::DATE) THEN
-    ALTER TASK GEMINI_DEMO.TPCH.ENSURE_TESTER_ACCESS_TASK SUSPEND;
-    RETURN 'Past end date; task suspended';
-  END IF;
-  ALTER SECURITY INTEGRATION GEMINI_PLUGIN_OAUTH SET NETWORK_POLICY = 'GEMINI_TESTERS_POLICY';
-  ALTER USER SUNNYWALIA  SET NETWORK_POLICY = GEMINI_TESTERS_POLICY;
-  ALTER USER UNNAYANJAIN SET NETWORK_POLICY = GEMINI_TESTERS_POLICY;
-  ALTER USER HEYDARI     SET NETWORK_POLICY = GEMINI_TESTERS_POLICY;
-  RETURN 'Tester network policies re-applied';
-END;
-$$;
-
-CREATE OR REPLACE TASK GEMINI_DEMO.TPCH.ENSURE_TESTER_ACCESS_TASK
-  WAREHOUSE = GEMINI_WH
-  SCHEDULE = 'USING CRON 5 * * * * UTC'
-  COMMENT = 'Re-applies Google tester network policies hourly until 2026-12-31'
-  AS CALL GEMINI_DEMO.TPCH.ENSURE_TESTER_ACCESS();
-ALTER TASK GEMINI_DEMO.TPCH.ENSURE_TESTER_ACCESS_TASK RESUME;
