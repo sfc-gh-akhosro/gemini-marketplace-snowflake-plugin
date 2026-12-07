@@ -2,6 +2,28 @@
 
 All notable changes follow [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2026-12-07
+
+Gemini now runs as the signed-in user, with the same identity, roles and guardrails as CoCo and CoWork. The plugin no longer has its own permission model.
+
+### Changed
+- **OAuth integration:** `OAUTH_USE_SECONDARY_ROLES = IMPLICIT` and `IS_AGENTIC = TRUE`, with no `ALLOWED_ROLES_LIST`. Sessions use the user's default role plus their default secondary roles. Admin roles stay blocked by Snowflake.
+- **`SETUP_GEMINI_PLUGIN`:** creates no roles and grants no content.
+  - New `access_roles`: the roles that may use the MCP server, `RUN_AI_FUNCTION` and the warehouse.
+  - `agents` takes one or more agents (`cortex_agent`, `cortex_agent_<name>`).
+  - `execute_sql` can be turned off.
+  - Write-tool procedures are governed by the customer's own grants.
+- **Skills:** explain the access model (no `USE ROLE`; `CREATE` uses the default role) and stop on permission or guardrail denials instead of retrying.
+
+### Added
+- `snowflake/agent-guardrails.sql`: recommended Restricted Session Scope templates for agent sessions.
+- Demo role model in `demo/roles.sql`: default role `DEMO_SALES_ENGINEER`, solution role `DEMO_MARKETING_ENGINEER` and sandbox schema `GEMINI_DEMO.SANDBOX`.
+- Demo guardrail in `demo/guardrails.sql`: `DEMO_AGENT_SCOPE`.
+- A Parity tab in the golden dataset with 22 checks, run in CoCo and through MCP.
+
+### Known
+- In testing, any `role_scopes` setting in a Restricted Session Scope (`blocked_roles`, `blocked_secondary_roles`) made the MCP server unreachable for the user, so the templates leave it out.
+
 ## [0.3.0] - 2026-12-07
 
 The plugin is now a generic template: the same package works for any Snowflake account, and the demo is one filled-in example.

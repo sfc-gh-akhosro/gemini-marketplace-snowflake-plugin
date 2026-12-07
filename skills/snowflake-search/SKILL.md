@@ -60,8 +60,8 @@ through `snowflake-ask` instead; the Cortex Agent may have search services attac
 
 ## Error Handling
 
-- **Permission error:** the user's role lacks `USAGE` on the search service. Tell the user to
-  ask their Snowflake admin for access on `GEMINI_PLUGIN_ROLE`.
+- **Permission error:** none of the user's roles has `USAGE` on the search service. Tell the
+  user to ask their Snowflake admin for access through one of their roles.
 - **Empty results:** retry once with broader keywords (drop qualifiers such as region or
   tier), then report that nothing matched.
 - **Tool not found:** use `snowflake-ask` as described above, or ask the user to reconnect the

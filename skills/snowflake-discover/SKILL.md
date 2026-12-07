@@ -5,14 +5,27 @@ description: Discovers and queries what the user's Snowflake role can access, an
 
 # Snowflake Discover
 
-Find out what the user can access in Snowflake, query it, and run SQL. Everything runs with
-the user's Snowflake role, so results only show what that role is allowed to see.
+Find out what the user can access in Snowflake, query it, and run SQL. Everything runs as
+the signed-in user, so results only show what their Snowflake roles allow.
+
+## How Access Works
+
+- Each session runs as the user, with their **default role** as the primary role and their
+  **default secondary roles** active, the same as in Snowsight or CoCo. Reads, writes and calls
+  to agents, search, AI functions and procedures can use any of these roles.
+- **`USE ROLE` and `USE SECONDARY ROLES` are not available** in this session. Never run them.
+- **`CREATE` statements use the default role only.** Create objects where that role can create
+  them, such as a sandbox schema or the user's personal database. If `CREATE` fails, say which
+  role it used and suggest a place the user can create in; don't retry elsewhere on your own.
+- The account may apply an **agent guardrail** (a Restricted Session Scope) that narrows what an
+  agent may do, for example read only outside a sandbox. To see it, run
+  `SELECT SYS_CONTEXT('SNOWFLAKE$SESSION', 'ACTIVE_RESTRICTED_SESSION_SCOPES')`.
 
 ## Available MCP Tools
 
 | Tool Name | Mode | Purpose & Required Inputs |
 | :--- | :--- | :--- |
-| `execute_sql` | Runs with the user's role (`SYSTEM_EXECUTE_SQL`, not read-only) | Runs one SQL statement and returns the result set. Input: `sql`. What it can do is set by the user's Snowflake role, not by the plugin. |
+| `execute_sql` | Runs as the user (`SYSTEM_EXECUTE_SQL`, not read-only) | Runs one SQL statement and returns the result set. Input: `sql`. What it can do is set by the user's Snowflake roles and the account's agent guardrail, not by the plugin. |
 
 ## Discovery Statements
 
@@ -25,7 +38,7 @@ the user's Snowflake role, so results only show what that role is allowed to see
 | Databases and schemas | `SHOW DATABASES`, `SHOW SCHEMAS IN DATABASE <db>` |
 | Tables and views in a schema | `SHOW TABLES IN SCHEMA <db>.<schema>`, `SHOW VIEWS IN SCHEMA <db>.<schema>` |
 | Columns of a table | `DESCRIBE TABLE <db>.<schema>.<table>` |
-| The user's current role and grants | `SELECT CURRENT_ROLE()`, `SHOW GRANTS TO ROLE <role>` |
+| The user's roles in this session | `SELECT CURRENT_USER(), CURRENT_ROLE(), CURRENT_SECONDARY_ROLES()` |
 
 Narrow `IN ACCOUNT` to `IN DATABASE <db>` or `IN SCHEMA <db>.<schema>` when the list is long.
 
@@ -86,10 +99,17 @@ questions on views the agent already covers, `snowflake-ask` is simpler.
 ## Error Handling
 
 - **Object does not exist or not authorized:** Snowflake returns the same error for both.
-  Check the name with a `SHOW` statement; if it's listed, the role lacks access. Tell the user
-  to ask their Snowflake admin.
-- **Empty `SHOW` result:** the role can't see any objects of that type there. Say so; don't
-  assume none exist.
+  Check the name with a `SHOW` statement; if it's listed, none of the user's roles has access.
+  Tell the user to ask their Snowflake admin.
+- **Insufficient privileges on `CREATE`:** the default role can't create there. Say so and
+  suggest a schema the user can create in (see "How Access Works").
+- **Denied by the agent guardrail:** the statement is outside what the account lets agents do
+  (for example a write outside the sandbox). Report it as a policy limit; don't look for a way
+  around it.
+- **`USE ROLE` not allowed:** expected in this session. Explain that Gemini uses the user's
+  default and secondary roles automatically.
+- **Empty `SHOW` result:** the user's roles can't see any objects of that type there. Say so;
+  don't assume none exist.
 - **SQL compilation error:** show the error, fix the SQL once if the cause is clear (for
   example a misspelled column), otherwise ask the user.
 - **Timeout:** add filters or a `LIMIT` and call once more.

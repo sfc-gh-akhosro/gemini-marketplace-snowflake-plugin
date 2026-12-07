@@ -13,6 +13,7 @@ from a tool result. Never estimate or invent numbers.
 | Tool Name | Mode | Purpose & Required Inputs |
 | :--- | :--- | :--- |
 | `cortex_agent` | Read (`readOnlyHint: true`) | A Snowflake Cortex Agent configured by the customer. It chooses among the semantic views and search services attached to it, runs governed SQL or search, and returns an answer with its data. Input: `text` (the question). For a follow-up, also pass `thread_id` and `parent_message_id` from the previous result. |
+| `cortex_agent_<name>` | Read (`readOnlyHint: true`), optional | More Cortex Agents for other domains, for example `cortex_agent_finance`. Same inputs as `cortex_agent`. Pick the one whose description matches the question. |
 | `cortex_analyst` | Read (`readOnlyHint: true`), optional | A Cortex Agent limited to one main semantic view. Turns one quantitative question into SQL, runs it and returns the result. Same inputs as `cortex_agent`. Present only if the customer enabled it. |
 
 The tool descriptions from the MCP server say what data each tool covers. Read them before
@@ -71,9 +72,10 @@ choosing, because they differ between Snowflake accounts.
 
 ## Error Handling
 
-- **Permission or authorization error:** the user's Snowflake role lacks access to the agent
-  or to data it uses. Report the error as returned and tell the user to ask their Snowflake
-  admin for the needed privilege on `GEMINI_PLUGIN_ROLE`.
+- **Permission or authorization error:** none of the user's Snowflake roles has access to the
+  agent or to data it uses. Report the error as returned, name the agent or object, and tell
+  the user to ask their Snowflake admin for access through one of their roles. Don't retry and
+  don't try another agent to get around it.
 - **No data for the topic:** the agent's semantic views don't cover it. Offer to look for
   other data with `snowflake-discover`.
 - **Timeout:** narrow the question (one period, one region, or the top 10) and call once more.

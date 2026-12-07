@@ -9,7 +9,13 @@
 --
 -- This scope: read and discover everything the user's roles allow, use AI
 -- objects and programs, write data only in the sandbox and the user's personal
--- database, create objects only in the sandbox, and never act as an admin role.
+-- database, create objects only in the sandbox. No grant or account management.
+--
+-- No role_scopes: in testing (Dec 2026), any role restriction in the scope
+-- (blocked_roles or blocked_secondary_roles) made the MCP server unreachable for
+-- the user ("does not exist or not authorized"), even for roles the user doesn't
+-- hold. The privilege scopes above already stop admin-level actions by agents.
+-- Admin roles are also blocked at sign-in by the OAuth integration.
 --
 -- Run as ACCOUNTADMIN after demo/roles.sql. Safe to re-run.
 -- =============================================================================
@@ -31,9 +37,6 @@ privilege_scopes:
       databases: [USER$]
     - privileges: [data read, data write, object management]
       schemas: [GEMINI_DEMO.SANDBOX]
-role_scopes:
-  # List only roles that exist in the account (ORGADMIN may not)
-  blocked_roles: [ACCOUNTADMIN, SECURITYADMIN, SYSADMIN]
 $$;
 
 CREATE SESSION POLICY IF NOT EXISTS GEMINI_DEMO.GOVERNANCE.DEMO_AGENT_POLICY
@@ -41,7 +44,8 @@ CREATE SESSION POLICY IF NOT EXISTS GEMINI_DEMO.GOVERNANCE.DEMO_AGENT_POLICY
   COMMENT = 'Agent ceiling for demo users';
 
 -- Attach per user (not account-wide, so admins and other users are unaffected).
--- Google testers are attached in Phase 2, together with their default-role change.
-ALTER USER HEYDARI SET SESSION POLICY GEMINI_DEMO.GOVERNANCE.DEMO_AGENT_POLICY;
+ALTER USER HEYDARI     UNSET SESSION POLICY;
+ALTER USER HEYDARI     SET SESSION POLICY GEMINI_DEMO.GOVERNANCE.DEMO_AGENT_POLICY;
+-- Google testers, when they move to the demo role model:
 -- ALTER USER SUNNYWALIA  SET SESSION POLICY GEMINI_DEMO.GOVERNANCE.DEMO_AGENT_POLICY;
 -- ALTER USER UNNAYANJAIN SET SESSION POLICY GEMINI_DEMO.GOVERNANCE.DEMO_AGENT_POLICY;
