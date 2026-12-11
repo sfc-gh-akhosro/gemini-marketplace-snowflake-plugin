@@ -54,6 +54,9 @@ $$));
 --                   with a "name" to get cortex_agent_<name>, e.g.
 --                   {"name": "finance", "identifier": "...", "description": "..."}.
 --                   Users still need USAGE on each agent through their roles.
+--                   Describe what the agent covers and when to use it (the user
+--                   asks for Cortex, data plus documents, or SQL can't answer).
+--                   Don't write "use first": execute_sql is the default path.
 --   analyst_agent   Optional. An Analyst-only agent for one main semantic view.
 --   search_service  Optional. A Cortex Search service for the cortex_search tool.
 --   execute_sql     Optional, default true. Runs SQL as the user. Set false if

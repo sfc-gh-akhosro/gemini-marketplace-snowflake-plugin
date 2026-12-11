@@ -2,6 +2,26 @@
 
 All notable changes follow [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] - 2026-12-11
+
+SQL is now the default path for data questions, and Cortex is the fallback. Gemini finds the data (in Knowledge Catalog when the Data plugin is on, then verifies it in Snowflake), and runs SQL with `execute_sql`. It hands the question to a Cortex Agent when the user asks for Cortex, when the question combines data and documents, or when SQL can't answer.
+
+### Changed
+- **Skills renamed and split.** Skill names stay stable from this release on.
+  - `snowflake-discover` → `snowflake-catalog`: read only; finds and verifies objects, and prefers Knowledge Catalog when it's available.
+  - New `snowflake-query`: runs SQL with `execute_sql`, including `SEMANTIC_VIEW()`. This is the default for data questions.
+  - `snowflake-ask` → `snowflake-cortex`: used only when the user asks for Cortex, for data plus documents, or when SQL can't answer.
+  - `snowflake-ai-functions` → `snowflake-function`
+  - `snowflake-take-action` → `snowflake-action`
+  - `snowflake-search` is unchanged.
+- **Semantic views:** when a semantic view covers the question, Gemini queries it with `SEMANTIC_VIEW()` through `execute_sql`, so the governed definitions apply on the SQL path. It no longer hands every covered question to the agent.
+- **MCP tool descriptions** (`snowflake/install.sql`): `execute_sql` is described as the default tool for data questions. `cortex_agent` and `cortex_analyst` describe when to use them. Re-run `register.sql` to apply them.
+- **Demo agent description** (`demo/register.demo.sql`): no longer says "use first".
+- **README:** new skills table, the two routes, and a recommendation to turn on Google's Data plugin.
+
+### Unchanged
+- Tool names: `execute_sql`, `cortex_agent`, `cortex_agent_<name>`, `cortex_analyst`, `cortex_search`, `cortex_ai_function` and the write tools. `execute_sql` stays on by default.
+
 ## [0.4.0] - 2026-12-07
 
 Gemini now runs as the signed-in user, with the same identity, roles and guardrails as CoCo and CoWork. The plugin no longer has its own permission model.

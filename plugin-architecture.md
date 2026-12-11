@@ -42,7 +42,7 @@ digraph plugin {
 
         subgraph cluster_plugin {
             label="Layer 1: plugin"
-            gemini [shape=record label="Snowflake plugin | {skills | {snowflake-ask | snowflake-search | snowflake-ai-functions | snowflake-discover | snowflake-take-action}}}"]
+            gemini [shape=record label="Snowflake plugin | {skills | {snowflake-catalog | snowflake-query | snowflake-cortex | snowflake-search | snowflake-function | snowflake-action}}}"]
             
         }
     }

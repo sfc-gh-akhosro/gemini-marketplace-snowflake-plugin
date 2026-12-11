@@ -1,8 +1,8 @@
 {
   "name": "snowflake-data-cloud",
   "displayName": "Snowflake",
-  "version": "0.4.0",
-  "description": "Bring governed Snowflake data into Gemini: ask business questions through Cortex Agents and Analyst, run Cortex AI Functions, search documents with Cortex Search, discover data and run SQL, and act on records, all under your Snowflake role.",
+  "version": "0.5.0",
+  "description": "Bring governed Snowflake data into Gemini: find data in Snowflake's catalog and answer questions with SQL, hand questions to Cortex Agents and Analyst, run Cortex AI Functions, search documents with Cortex Search, and act on records, all under your Snowflake role. Works with Google's Data plugin (Knowledge Catalog); turn it on too.",
   "author": {
     "name": "Snowflake Inc.",
     "email": "ali.khosro@snowflake.com",
@@ -13,11 +13,12 @@
   "license": "Apache-2.0",
   "keywords": ["snowflake", "data-warehouse", "sql", "cortex", "analytics"],
   "skills": [
-    "./skills/snowflake-ask/SKILL.md",
-    "./skills/snowflake-ai-functions/SKILL.md",
+    "./skills/snowflake-catalog/SKILL.md",
+    "./skills/snowflake-query/SKILL.md",
+    "./skills/snowflake-cortex/SKILL.md",
     "./skills/snowflake-search/SKILL.md",
-    "./skills/snowflake-discover/SKILL.md",
-    "./skills/snowflake-take-action/SKILL.md"
+    "./skills/snowflake-function/SKILL.md",
+    "./skills/snowflake-action/SKILL.md"
   ],
   "mcpServers": "./.mcp.json"
 }

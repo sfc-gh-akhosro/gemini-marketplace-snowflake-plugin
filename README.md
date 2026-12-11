@@ -1,6 +1,8 @@
 # Snowflake Plugin for Gemini Agent
 
-Snowflake's launch-partner plugin for the Gemini Agent plugin marketplace. It lets Gemini Agent users ask questions of governed Snowflake data, run Cortex AI Functions, search documents, discover data and run SQL, and update records, through a Snowflake-managed remote MCP server secured with OAuth.
+Snowflake's launch-partner plugin for the Gemini Agent plugin marketplace. It lets Gemini Agent users find governed Snowflake data and query it with SQL, hand questions to Cortex Agents and Analyst, run Cortex AI Functions, search documents, and update records, through a Snowflake-managed remote MCP server secured with OAuth.
+
+It works alongside Google's Data plugin (Knowledge Catalog and lakehouse query skills), and both share the same Snowflake connector. Turn on the Data plugin too.
 
 ## Access model: Gemini runs as the user
 
@@ -39,7 +41,7 @@ The plugin is the same for every customer. Only the Snowflake side differs, and 
     - Covers: Semantic views, Cortex Search services, Cortex Agents, procedures
     - Where: The customer's Snowflake account. Ours is in `demo/`
 
-Layer 3 never touches the plugin. Attach a new semantic view or search service to your Cortex Agent and Gemini can use it on its next call. Users can also discover what their roles can see with the `snowflake-discover` skill.
+Layer 3 never touches the plugin. Attach a new semantic view or search service to your Cortex Agent and Gemini can use it on its next call. Users can also find what their roles can see with the `snowflake-catalog` skill.
 
 ## MCP tools
 
@@ -64,13 +66,19 @@ Notes:
 
 | Skill | Tools | For |
 | --- | --- | --- |
-| `snowflake-ask` | `cortex_agent`, `cortex_analyst` | Business questions in plain language |
-| `snowflake-ai-functions` | `cortex_ai_function` | Classify, extract, sentiment, translate, filter, summarize, generate |
+| `snowflake-catalog` | `execute_sql` (read only) | Finding semantic views, agents, search services, tables and columns the user can access; verifying objects found in Knowledge Catalog |
+| `snowflake-query` | `execute_sql` | Answering data questions with SQL, including `SEMANTIC_VIEW()`; running SQL the user provides |
+| `snowflake-cortex` | `cortex_agent`, `cortex_agent_<name>`, `cortex_analyst` | Questions the user asks Cortex for, that combine data and documents, or that SQL can't answer |
 | `snowflake-search` | `cortex_search` | Quoting answers from documents |
-| `snowflake-discover` | `execute_sql` | Listing semantic views, search services, agents and tables; querying `SEMANTIC_VIEW()`; running SQL |
-| `snowflake-take-action` | The write tools on the server | Creating and updating records |
+| `snowflake-function` | `cortex_ai_function` | Classify, extract, sentiment, translate, filter, summarize, generate |
+| `snowflake-action` | The write tools on the server | Creating and updating records |
 
 The skills describe patterns and the core tool names, and they read the server's tool descriptions, so new tools on the server don't break them.
+
+### Two routes for data questions
+
+- **Gemini orchestrates (default):** `snowflake-catalog` finds the table or semantic view, using Knowledge Catalog first when the Data plugin is on and verifying in Snowflake with `DESCRIBE`. Then `snowflake-query` runs SQL with `execute_sql`. When a semantic view covers the question, the query uses `SEMANTIC_VIEW()`, so the governed metric definitions still apply.
+- **Snowflake orchestrates (fallback):** `snowflake-cortex` hands the question to a Cortex Agent, which plans across its semantic views and search services and returns one answer. Gemini uses it when the user asks for Cortex, when the question combines data and documents, or when SQL can't answer it.
 
 ## Set up for your Snowflake account
 

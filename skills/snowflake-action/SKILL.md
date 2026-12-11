@@ -1,9 +1,9 @@
 ---
-name: snowflake-take-action
-description: Creates and updates business records in Snowflake by calling the write tools the customer exposes on their Snowflake MCP server, which are validated stored procedures, for example create_ticket and update_ticket. Use when the user asks to "log a support ticket", "open a high-priority ticket for customer #5678", "mark ticket T-1001 as resolved", "escalate this case", "update the status", "create a record for this", or act on an insight. Don't use for questions about data (use snowflake-ask), finding what exists or running SQL (use snowflake-discover), AI Functions on text (use snowflake-ai-functions), or document lookups (use snowflake-search).
+name: snowflake-action
+description: Creates and updates business records in Snowflake by calling the write tools the customer exposes on their Snowflake MCP server, which are validated stored procedures, for example create_ticket and update_ticket. Use when the user asks to "log a support ticket", "open a high-priority ticket for customer #5678", "mark ticket T-1001 as resolved", "escalate this case", "update the status", "create a record for this", or act on an insight. Don't use for questions about data (use snowflake-query), finding what exists (use snowflake-catalog), AI Functions on text (use snowflake-function), or document lookups (use snowflake-search).
 ---
 
-# Snowflake Take Action
+# Snowflake Action
 
 Create and update records in Snowflake with the write tools on the MCP server. These are
 write actions: confirm the inputs, call the tool once, then report exactly what changed.
@@ -31,7 +31,7 @@ procedures validate the input.
    - Match the request to a write tool by its description. If none fits, say so; don't fall
      back to SQL without the user's explicit request and confirmation.
    - Extract IDs (customer, ticket, order) from the user's request. Never guess an ID. If you
-     need one, look it up first with `snowflake-ask` or `snowflake-discover`.
+     need one, look it up first with `snowflake-catalog` and `snowflake-query`.
 
 2. **Preflight Validation**
    - Map the user's words to the allowed values in the input schema descriptions, for

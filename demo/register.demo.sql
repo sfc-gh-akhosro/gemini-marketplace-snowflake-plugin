@@ -19,12 +19,12 @@ CALL GEMINI_DEMO.TPCH.SETUP_GEMINI_PLUGIN(PARSE_JSON($$
   "agents": [
     {
       "identifier":  "GEMINI_DEMO.TPCH.TPCH_BUSINESS_AGENT",
-      "description": "Answers business questions with a Snowflake Cortex Agent over TPC-H sales data (orders, revenue, customers, market segments, nations, regions) and support policy documents (returns, shipping SLAs, pricing and discounts, warranty, escalation). Use first for questions about this data, including ones that mix data and policy."
+      "description": "A Snowflake Cortex Agent over TPC-H sales data (orders, revenue, customers, market segments, nations, regions) and support policy documents (returns, shipping SLAs, pricing and discounts, warranty, escalation). It plans across them and returns one answer. Use when the user asks for Cortex or an agent, when a question combines this data with policy, or when SQL through execute_sql cannot answer it."
     }
   ],
 
   "analyst_agent":       "GEMINI_DEMO.TPCH.TPCH_SALES_AGENT",
-  "analyst_description": "Answers a single quantitative question about TPC-H orders, revenue, customers, market segments, nations and regions by running governed SQL over a semantic view and returning the result.",
+  "analyst_description": "Cortex Analyst over TPC-H orders, revenue, customers, market segments, nations and regions: turns a single quantitative question into governed SQL over a semantic view and returns the result. Use when the user asks for Cortex Analyst.",
 
   "search_service":      "GEMINI_DEMO.TPCH.SUPPORT_DOCS_SEARCH",
   "search_description":  "Searches support policy documents: returns, shipping times and SLAs, pricing and bulk discounts, warranty terms, escalation process.",

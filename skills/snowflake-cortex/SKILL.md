@@ -1,12 +1,21 @@
 ---
-name: snowflake-ask
-description: Answers natural-language business questions from governed Snowflake data. Calls the cortex_agent tool, a Snowflake Cortex Agent that picks the right semantic views and document search services, runs governed queries and returns a grounded answer, and the optional cortex_analyst tool for a single quantitative question on one main semantic view. Use when the user asks "what was revenue last quarter", "top 10 customers by spend", "which region grew fastest", "why did sales drop and what does our policy say", or any question about their business data in plain language. Don't use for running SQL the user wrote or listing what data exists (use snowflake-discover), classifying, extracting or summarizing text (use snowflake-ai-functions), finding passages in documents (use snowflake-search), or creating and updating records (use snowflake-take-action).
+name: snowflake-cortex
+description: Hands a question to a Snowflake Cortex Agent, which plans across its semantic views and document search services and returns one grounded answer, through the cortex_agent tool, or to Cortex Analyst through the optional cortex_analyst tool. Use when the user asks for Cortex, a Cortex Agent or Cortex Analyst; when the question needs reasoning across data and documents, such as "why did sales drop and what does our policy say"; or when snowflake-query can't answer it because no table or semantic view covers it or the SQL keeps failing. Don't use as the first step for plain data questions such as "revenue by region" or "top 10 customers" (use snowflake-catalog, then snowflake-query), for finding what exists (use snowflake-catalog), for documents only (use snowflake-search), for AI Functions on text (use snowflake-function), or for creating and updating records (use snowflake-action).
 ---
 
-# Snowflake Ask
+# Snowflake Cortex
 
-Answer business questions from the user's governed Snowflake data. Every number must come
-from a tool result. Never estimate or invent numbers.
+Hand the question to Snowflake's Cortex Agent, which picks its own semantic views and search
+services and returns one answer. Every number must come from a tool result. Never estimate or
+invent numbers.
+
+## When to Use
+
+- The user asks for Cortex, a Cortex Agent or Cortex Analyst by name.
+- The question combines data with documents (numbers plus policy).
+- `snowflake-query` couldn't answer: no table or semantic view covers it, or the SQL failed twice.
+
+For other data questions, start with `snowflake-catalog` and `snowflake-query`.
 
 ## Available MCP Tools
 
@@ -23,17 +32,17 @@ choosing, because they differ between Snowflake accounts.
 
 | Situation | Tool |
 | :--- | :--- |
-| Any business question in plain language | `cortex_agent` |
-| A question that mixes data and documents (numbers plus policy) | `cortex_agent` |
-| A single metric, ranking or breakdown, and `cortex_analyst` is listed and its description covers the topic | `cortex_analyst` |
-| The question names a table, gives SQL, or asks what data exists | Neither. Use `snowflake-discover` |
-| The agent says it has no data for the topic | Use `snowflake-discover` to look for a semantic view that covers it |
+| The user asks for Cortex or an agent, or the question mixes data and documents | `cortex_agent` (or the `cortex_agent_<name>` whose description matches) |
+| The user asks for Cortex Analyst, `cortex_analyst` is listed and its description covers the topic | `cortex_analyst` |
+| `snowflake-query` couldn't answer a data question | `cortex_agent` |
+| A plain data question that hasn't been tried with SQL | Neither. Use `snowflake-catalog`, then `snowflake-query` |
+| The agent says it has no data for the topic | Use `snowflake-catalog` to look for other data |
 
 ## Standard Execution Workflow
 
 1. **Scope Check**
    - Read the tool descriptions and pick the tool with the table above.
-   - If the user wants to change data, switch to `snowflake-take-action`.
+   - If the user wants to change data, switch to `snowflake-action`.
 
 2. **Ask Once**
    - Pass the user's question as `text`. Rewrite it only to make it explicit:
@@ -65,8 +74,8 @@ choosing, because they differ between Snowflake accounts.
 
 | User asks | Call | Answer shape |
 | :--- | :--- | :--- |
-| "Which market segment generates the most revenue?" | `cortex_agent` | Segment plus revenue, with the runner-up |
-| "Show revenue by region for 1997, highest first" | `cortex_analyst` if listed, else `cortex_agent` | Regions in descending order |
+| "Use Cortex: which market segment generates the most revenue?" | `cortex_agent` | Segment plus revenue, with the runner-up |
+| "Ask Cortex Analyst for revenue by region for 1997" | `cortex_analyst` if listed, else `cortex_agent` | Regions in descending order |
 | "Revenue in EUROPE fell last year. Are we allowed to offer a discount?" | `cortex_agent` | The revenue change, then the policy, citing the document |
 | "Now only for the top 3" (follow-up) | Same tool with `thread_id` and `parent_message_id` | The narrowed answer |
 
@@ -77,7 +86,7 @@ choosing, because they differ between Snowflake accounts.
   the user to ask their Snowflake admin for access through one of their roles. Don't retry and
   don't try another agent to get around it.
 - **No data for the topic:** the agent's semantic views don't cover it. Offer to look for
-  other data with `snowflake-discover`.
+  other data with `snowflake-catalog`.
 - **Timeout:** narrow the question (one period, one region, or the top 10) and call once more.
 - **Tool not found:** the MCP connection is not active. Ask the user to reconnect the
   Snowflake plugin and sign in again.

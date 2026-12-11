@@ -220,7 +220,7 @@ BEGIN
       'name', tool_name, 'title', COALESCE(a:title::STRING, 'Cortex Agent'), 'type', 'CORTEX_AGENT_RUN',
       'identifier', a:identifier::STRING,
       'description', COALESCE(a:description::STRING,
-        'Answers natural-language business questions with a Snowflake Cortex Agent that picks the right semantic views and document search services, runs governed queries and returns a grounded answer.'),
+        'Runs a Snowflake Cortex Agent that plans across its semantic views and document search services and returns one grounded answer. Use when the user asks for Cortex or an agent, when a question combines data and documents, or when SQL through execute_sql cannot answer it.'),
       'annotations', read_only));
   END FOR;
 
@@ -248,7 +248,7 @@ BEGIN
   IF (with_sql) THEN
     tools := ARRAY_APPEND(tools, OBJECT_CONSTRUCT(
       'name', 'execute_sql', 'title', 'Execute SQL', 'type', 'SYSTEM_EXECUTE_SQL',
-      'description', 'Runs one SQL statement as you, with your default Snowflake role and your secondary roles, and returns the result. Use for discovery (SHOW SEMANTIC VIEWS, SHOW CORTEX SEARCH SERVICES, SHOW AGENTS, DESCRIBE), querying a semantic view with SEMANTIC_VIEW(), AI functions in SQL, SQL the user provides, and ad hoc queries. USE ROLE is not available; CREATE statements use your default role.',
+      'description', 'Default tool for data questions. Runs one SQL statement as you, with your default Snowflake role and your secondary roles, and returns the result. Find the tables or semantic view first (SHOW SEMANTIC VIEWS, SHOW TABLES, DESCRIBE), then query them, using SEMANTIC_VIEW() when a semantic view covers the question. Also runs AI functions in SQL and SQL the user provides. USE ROLE is not available; CREATE statements use your default role.',
       'config', OBJECT_CONSTRUCT('read_only', FALSE, 'warehouse', wh, 'query_timeout', 300)));
   END IF;
 
@@ -257,7 +257,7 @@ BEGIN
     tools := ARRAY_APPEND(tools, OBJECT_CONSTRUCT(
       'name', 'cortex_analyst', 'title', 'Cortex Analyst', 'type', 'CORTEX_AGENT_RUN', 'identifier', analyst,
       'description', COALESCE(CFG:analyst_description::STRING,
-        'Answers a single quantitative question by turning it into governed SQL over a semantic view and returning the result.'),
+        'Answers a single quantitative question with Cortex Analyst, which turns it into governed SQL over a semantic view and returns the result. Use when the user asks for Cortex Analyst.'),
       'annotations', read_only));
   END IF;
   -- Search tools don't accept annotations (only GENERIC and CORTEX_AGENT_RUN do)

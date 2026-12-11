@@ -1,9 +1,9 @@
 ---
-name: snowflake-ai-functions
-description: Runs Snowflake Cortex AI Functions on text or on a column of a Snowflake table through the cortex_ai_function tool, so AI work happens where the data lives and under the user's Snowflake role. Supports AI_CLASSIFY, AI_EXTRACT, AI_SENTIMENT, AI_TRANSLATE, AI_FILTER, AI_AGG, AI_SUMMARIZE_AGG and AI_COMPLETE. Use when the user asks to "classify these support notes", "extract the order number from each email", "what is the sentiment of customer reviews", "translate this to English", "which documents mention a warranty", "summarize the comments column", or "draft a reply from this text". Don't use for business metrics such as revenue or counts (use snowflake-ask), listing tables or running SQL (use snowflake-discover), finding passages in documents (use snowflake-search), or changing data (use snowflake-take-action).
+name: snowflake-function
+description: Runs Snowflake Cortex AI Functions on text or on a column of a Snowflake table through the cortex_ai_function tool, so AI work happens where the data lives and under the user's Snowflake role. Supports AI_CLASSIFY, AI_EXTRACT, AI_SENTIMENT, AI_TRANSLATE, AI_FILTER, AI_AGG, AI_SUMMARIZE_AGG and AI_COMPLETE. Use when the user asks to "classify these support notes", "extract the order number from each email", "what is the sentiment of customer reviews", "translate this to English", "which documents mention a warranty", "summarize the comments column", or "draft a reply from this text". Don't use for business metrics such as revenue or counts (use snowflake-query), finding tables (use snowflake-catalog), finding passages in documents (use snowflake-search), or changing data (use snowflake-action).
 ---
 
-# Snowflake AI Functions
+# Snowflake Function
 
 Run a Snowflake Cortex AI Function on one text or on a table column. The work runs in
 Snowflake with the user's role, so it can only read data that role can read. AI Functions use
@@ -36,7 +36,7 @@ check.
 1. **Find the Input**
    - If the user pasted text, use `text`.
    - If the user named data ("the comments in our tickets table"), you need a fully qualified
-     table and a text column. If either is unclear, find them with `snowflake-discover`
+     table and a text column. If either is unclear, find them with `snowflake-catalog`
      (`SHOW TABLES`, `DESCRIBE TABLE`) before calling. Never guess a table name.
 
 2. **Preview First**
@@ -56,7 +56,7 @@ check.
    - Say that results come from the first `row_limit` rows, not the whole table, unless the
      table is smaller.
    - For a full-table run or to save results, offer the equivalent SQL through
-     `snowflake-discover` (`execute_sql`), for example
+     `snowflake-query` (`execute_sql`), for example
      `SELECT id, AI_CLASSIFY(notes, ['billing','shipping']):labels FROM ...`.
 
 ## Examples
@@ -74,7 +74,7 @@ check.
 - **`error` in the result:** it names the missing or invalid input (unsupported function,
   missing `categories`, `fields` or `instruction`). Fix it and call once more.
 - **Object does not exist or not authorized:** the table or column is wrong, or the role can't
-  read it. Confirm the name with `snowflake-discover`; if it exists, tell the user to ask their
+  read it. Confirm the name with `snowflake-catalog`; if it exists, tell the user to ask their
   Snowflake admin for `SELECT` on it.
 - **Cortex not available:** the role lacks `SNOWFLAKE.CORTEX_USER` or the function isn't
   available in the account's region. Report the error and suggest the admin check both.
