@@ -1,7 +1,7 @@
 {
   "name": "snowflake-data-cloud",
   "displayName": "Snowflake",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Bring governed Snowflake data into Gemini: find data in Snowflake's catalog and answer questions with SQL, hand questions to Cortex Agents and Analyst, run Cortex AI Functions, search documents with Cortex Search, and act on records, all under your Snowflake role. Works with Google's Data plugin (Knowledge Catalog); turn it on too.",
   "author": {
     "name": "Snowflake Inc.",

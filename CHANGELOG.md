@@ -2,6 +2,14 @@
 
 All notable changes follow [Semantic Versioning](https://semver.org/).
 
+## [0.5.1] - 2026-12-14
+
+Routing fix from Google's side-by-side eval (Arm C, both plugins on one agent): `snowflake-catalog` won 26 of 29 generic business questions, so Knowledge Catalog discovery never ran.
+
+### Changed
+- **`snowflake-catalog` description:** no longer says "Use first for any data or business question". It now applies when the question names Snowflake data, or to verify a Knowledge Catalog object before writing SQL, and lets a mounted Knowledge Catalog discovery skill find the asset first.
+- **`snowflake-query` description:** runs after `snowflake-catalog` or Knowledge Catalog has found the table or semantic view.
+
 ## [0.5.0] - 2026-12-11
 
 SQL is now the default path for data questions, and Cortex is the fallback. Gemini finds the data (in Knowledge Catalog when the Data plugin is on, then verifies it in Snowflake), and runs SQL with `execute_sql`. It hands the question to a Cortex Agent when the user asks for Cortex, when the question combines data and documents, or when SQL can't answer.
