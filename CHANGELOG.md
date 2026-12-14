@@ -2,6 +2,15 @@
 
 All notable changes follow [Semantic Versioning](https://semver.org/).
 
+## [0.5.2] - 2026-12-14
+
+Syncs the skills with Google's evaluated copy (Nan Jiang's cl/1042690478, the V0.5.3 eval). With both plugins on, accuracy was 33/33, latency matched the baseline, and DESCRIBE calls dropped about 84%.
+
+### Changed
+- **`snowflake-catalog`:** the description applies when the question names Snowflake data, when Knowledge Catalog lacks the schema, or when SQL fails. A mounted Knowledge Catalog discovery skill finds tables and semantic views first, but not documents, Cortex Agents or AI Functions. When `lookup_context` returns the schema, it hands off to `snowflake-query` without `DESCRIBE` or `SHOW`. It skips Knowledge Catalog when the user asks to list or describe Snowflake objects.
+- **`snowflake-query`:** writes SQL directly on names verified by Knowledge Catalog `lookup_context` or `snowflake-catalog` `DESCRIBE`, and runs `DESCRIBE` only if they're missing or SQL fails.
+- **Architecture doc:** the request flow reflects skipping `DESCRIBE` after Knowledge Catalog.
+
 ## [0.5.1] - 2026-12-14
 
 Routing fix from Google's side-by-side eval (Arm C, both plugins on one agent): `snowflake-catalog` won 26 of 29 generic business questions, so Knowledge Catalog discovery never ran.

@@ -1,6 +1,6 @@
 ---
 name: snowflake-query
-description: Answers data and business questions by running SQL in Snowflake as the signed-in user through the execute_sql tool, including SEMANTIC_VIEW() queries on governed semantic views. This is the default path for questions like "what was revenue last quarter", "top 10 customers by spend", "revenue by region for 1997" or "how many orders are open", after snowflake-catalog or Knowledge Catalog has found the table or semantic view. Also runs SQL the user provides. Don't use to find what exists (use snowflake-catalog), when the user asks for a Cortex Agent or Cortex Analyst, or when SQL can't answer (use snowflake-cortex), to search documents (use snowflake-search), for AI Functions on text (use snowflake-function), or to create or update business records that have a write tool (use snowflake-action).
+description: Answers data and business questions by running SQL in Snowflake as the signed-in user through the execute_sql tool, including SEMANTIC_VIEW() queries on governed semantic views. This is the default path for questions like "what was revenue last quarter", "top 10 customers by spend", "revenue by region for 1997" or "how many orders are open", after Knowledge Catalog or snowflake-catalog has found the table or semantic view. Also runs SQL the user provides. Don't use to find what exists (use snowflake-catalog), when the user asks for a Cortex Agent or Cortex Analyst, or when SQL can't answer (use snowflake-cortex), to search documents (use snowflake-search), for AI Functions on text (use snowflake-function), or to create or update business records that have a write tool (use snowflake-action).
 ---
 
 # Snowflake Query
@@ -24,8 +24,7 @@ query result. Never estimate or invent numbers.
 
 ## Before Writing SQL
 
-Use only objects and columns that `snowflake-catalog` found and verified with `DESCRIBE`. Never
-guess a table or column name, even if it appeared in Knowledge Catalog.
+Use only objects, metrics, dimensions (with logical table names), and columns verified by Knowledge Catalog lookup_context or snowflake-catalog DESCRIBE. If lookup_context returned them, write SQL directly; run DESCRIBE only if missing or SQL fails. Never guess an unverified name.
 
 ## Choosing the Query
 
@@ -50,8 +49,7 @@ ORDER BY <metric> DESC
 LIMIT 10;
 ```
 
-Use the names from `DESCRIBE SEMANTIC VIEW`. The result lists metrics before dimensions, so
-order by the metric's name, not by position.
+Use the verified metric and dimension names; results list metrics first, so order by the metric name.
 
 ## Standard Execution Workflow
 

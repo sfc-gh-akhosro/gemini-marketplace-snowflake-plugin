@@ -1,6 +1,6 @@
 ---
 name: snowflake-catalog
-description: Finds what Snowflake data and objects the signed-in user can access, live and read only, through the execute_sql tool. Lists and describes semantic views, Cortex Agents, Cortex Search services, databases, schemas, tables, views and columns, with their comments and tags. This is Snowflake's live view for this user, not a synced copy. Use when the question names Snowflake data, or to verify an object found in Knowledge Catalog before writing SQL. When a Knowledge Catalog discovery skill is mounted, let it find the asset first. Also use when the user asks "what data do I have", "which semantic views are there", "describe the sales semantic view" or "what columns does this table have". Don't use to compute an answer (use snowflake-query), to ask a Cortex Agent (use snowflake-cortex), to search documents (use snowflake-search), for AI Functions on text (use snowflake-function), or to change records (use snowflake-action).
+description: Finds what Snowflake data and objects the signed-in user can access, live and read only, through the execute_sql tool. Lists and describes semantic views, Cortex Agents, Cortex Search services, databases, schemas, tables, views and columns, with their comments and tags. This is Snowflake's live view for this user, not a synced copy. Use when the question names Snowflake data, when Knowledge Catalog lacks the schema, or when SQL fails. When a Knowledge Catalog discovery skill is mounted, let it find tables and semantic views first (not documents, Cortex Agents, or AI Functions). Also use when the user asks "what data do I have", "which semantic views are there", "describe the sales semantic view" or "what columns does this table have". Don't use to compute an answer (use snowflake-query), to ask a Cortex Agent (use snowflake-cortex), to search documents (use snowflake-search), for AI Functions on text (use snowflake-function), or to change records (use snowflake-action).
 ---
 
 # Snowflake Catalog
@@ -20,10 +20,7 @@ uses them. Read only: never change anything here.
 
 ## With Knowledge Catalog
 
-If Google Cloud Knowledge Catalog or Data plugin tools are available, search there first to find
-candidate tables and business context. Knowledge Catalog is a synced copy and may not match this
-user's access. Before writing SQL on a candidate, verify it here with `DESCRIBE`. That confirms
-it exists, that the user can read it, and which columns it has now.
+If Knowledge Catalog or Data plugin tools are available, search there first for unnamed tables, semantic views, and business context (skip it for documents, Cortex Agents, AI Functions, or when the user asks to list or describe Snowflake tables, views, semantic views, or columns). When lookup_context returns the schema (or semantic view metrics and dimensions), hand off straight to snowflake-query without DESCRIBE or SHOW; run DESCRIBE or SHOW only if schema is missing, the user asks to list or describe objects, or SQL fails.
 
 Without Knowledge Catalog, search with the statements below.
 
@@ -56,7 +53,7 @@ Narrow `IN ACCOUNT` to `IN DATABASE <db>` or `IN SCHEMA <db>.<schema>` when the 
    - Start with Knowledge Catalog if it is available, otherwise with the statements above.
    - Look for a semantic view that covers the question first, then tables and views.
 2. **Verify**
-   - Run `DESCRIBE` on the object you plan to use. Use only the column names it returns.
+   - If Knowledge Catalog lookup_context did not return the schema, run DESCRIBE on the object you plan to use. Use only verified column, metric, and dimension names.
 3. **Hand Off**
    - A semantic view covers the question: `snowflake-query` with `SEMANTIC_VIEW()`.
    - Tables or views cover it: `snowflake-query` with SQL.
