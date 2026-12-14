@@ -40,10 +40,11 @@ digraph plugin {
     subgraph cluster_gcp {
         label="Gemini Agent Platform"
 
+        kc [label="Knowledge Catalog\n(Google Data plugin, optional)", fillcolor="#EEEEEE", color="#757575"]
+
         subgraph cluster_plugin {
             label="Layer 1: plugin"
-            gemini [shape=record label="Snowflake plugin | {skills | {snowflake-catalog | snowflake-query | snowflake-cortex | snowflake-search | snowflake-function | snowflake-action}}}"]
-            
+            gemini [shape=record label="Snowflake plugin | {skills | {snowflake-catalog | snowflake-query | snowflake-cortex | snowflake-search | snowflake-function | snowflake-action}}"]
         }
     }
 
@@ -52,37 +53,39 @@ digraph plugin {
 
         subgraph cluster_conn {
             label="Layer 2: connection"
+
             oauth [label="OAuth\nuser + roles"]
             rss   [label="Guardrail\n(session scope)"]
-            tools [shape=record label="Snowflake-managed\nMCP server | {tools | {cortex_agent | cortex_analyst | cortex_search | cortex_ai_function | execute_sql | create_ticket / update_ticket}}"]
+            tools [shape=record label="Snowflake-managed\nMCP server | {tools | {execute_sql | cortex_agent | cortex_analyst | cortex_search | cortex_ai_function | create_ticket / update_ticket}}"]
         }
 
         subgraph cluster_content {
             label="Layer 3: data objects"
-            components [shape=record label="Customer data team | {feature | {Cortex Agent | Cortex Analyst | Cortex Search | AI Functions | SQL Engine | Stored procedures}}"]
+            components [shape=record label="Customer data team | {feature | {SQL Engine + Semantic views | Cortex Agent | Cortex Analyst | Cortex Search | AI Functions | Stored procedures}}"]
             data [label="Governed data\n- Structured\n- Unstructured", shape=cylinder]
         }
     }
 
+    kc -> gemini    [label="table candidates", style=dashed constraint=false]
     gemini -> oauth [label="sign in"]
-    gemini -> tools [label="tool call\n(user token)"]
+    gemini -> tools [label="tool call (user token)\ndefault: execute_sql\nfallback: cortex_agent"]
     oauth -> tools
     rss -> tools    [label="limits"]
     tools -> components -> data
+
 }
 ```
 
-Layer 1 also includes the setup procedures (`install.sql`) that build Layer 2.
+Layer 1 also includes the setup procedures (`install.sql`) that build Layer 2. Knowledge Catalog belongs to Google's Data plugin, not to these layers. When it's turned on, Gemini uses it to find candidate tables, then verifies them in Snowflake.
 
 ## How it works
 
 1. **Connect once.** The user adds the MCP server URL in Gemini and signs in to Snowflake with OAuth. The token belongs to that user. Their session gets their default role, and their default secondary roles are active alongside it.
 2. **Ask.** The user asks a question. The plugin skills tell Gemini which tool fits:
-   - **Business question:** `cortex_agent`. The agent decides which of its tools to use, such as Analyst for numbers and Search for documents.
-   - **Metric from a semantic view:** `cortex_analyst`.
+   - **Data question (default):** `snowflake-catalog` finds the table or semantic view, using Knowledge Catalog first when it's available and verifying in Snowflake with `DESCRIBE`. Then `snowflake-query` runs SQL with `execute_sql`, using `SEMANTIC_VIEW()` when a semantic view covers the question.
+   - **Cortex (fallback):** `snowflake-cortex` calls `cortex_agent` or `cortex_analyst` when the user asks for Cortex, when the question combines data and documents, or when SQL can't answer. The agent decides which of its tools to use, such as Analyst for numbers and Search for documents.
    - **Document lookup:** `cortex_search`.
    - **Classify, filter, extract or summarize text:** `cortex_ai_function`.
-   - **Discovery** (what can I use?) **or ad hoc SQL:** `execute_sql`.
    - **Controlled write:** `create_ticket` or `update_ticket`. These run validated stored procedures.
 3. **Run as the user.** The MCP server runs the tool with the user's token. Snowflake checks access the normal way:
    - **Read and use:** allowed through any active role, default or secondary.
